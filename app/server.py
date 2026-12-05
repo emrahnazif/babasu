@@ -14,7 +14,7 @@ from fastapi.responses import JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from mozo.workflow.api import workflow_router
 
-from app import config, db, history, jobs, segment, vision
+from app import config, db, events, history, jobs, mcp, segment, vision
 from app import routes
 from app.filters import FilterError
 from app.routes import datasets, files, pages, settings
@@ -101,7 +101,12 @@ class Actions:
         if db.in_action():  # a call the agent makes through the API belongs to its turn
             return await self.app(scope, receive, send)
         with db.action("request", f"{scope['method']} {scope['path']}"):
+            action_id = db.current_action().id
             await self.app(scope, receive, send)
+        if scope["method"] != "GET":
+            headers = {k.decode("latin-1").lower(): v.decode("latin-1") for k, v in scope.get("headers", [])}
+            if headers.get("x-babasu-client") == "cli":
+                events.notify_action(action_id, f"Updated via CLI ({scope['method']} {scope['path']})")
 
 
 @asynccontextmanager
@@ -131,6 +136,8 @@ app.include_router(jobs_routes.router)
 app.include_router(vision_routes.router)
 app.include_router(runs_routes.router)
 app.include_router(history_routes.router)
+app.include_router(events.router)
+app.include_router(mcp.router)
 # mozo's workflow editor and the routes it calls (the builder's canvas, /mozo/workflow): its Test
 # loads models through ours, and whole runs are our jobs, so it offers no Run of its own.
 app.include_router(workflow_router(models=vision.load, process=False), prefix="/mozo")
@@ -138,6 +145,7 @@ app.add_exception_handler(FilterError, datasets.filter_error)
 app.add_exception_handler(segment.Loading, datasets.click_loading)
 app.add_exception_handler(RequestValidationError, routes.refused)
 routes.check_writes(app.openapi())
+mcp.setup(app)
 
 
 def start_server() -> tuple[uvicorn.Server, threading.Thread, str]:

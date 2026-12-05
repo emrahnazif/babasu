@@ -19,9 +19,9 @@ DB = Annotated[sqlite3.Connection, Depends(db.get)]
 
 class ActionOut(Answer):
     id: str = Field(description="The action's id (POST /api/history/{id}/undo).")
-    source: Literal["request", "job", "agent", "app"] = Field(description="What did it.")
+    source: Literal["request", "job", "mcp", "app"] = Field(description="What did it.")
     kind: Literal["do", "undo", "redo"] = Field(description="redo: an undo undone, which does the action again.")
-    label: str = Field(description="What it was: the request, the job, the person's message to the agent; an undo "
+    label: str = Field(description="What it was: the request, the job, or the MCP tool call; an undo "
                        "or redo: the label of the action it undid.")
     at: str = Field(description="When, UTC (ISO 8601).")
     changed: str = Field(description="What it changed, in words.")
