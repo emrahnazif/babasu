@@ -45,7 +45,7 @@ wheels = [
 [[package]]
 name = "babasu"
 version = "0.1.0"
-source = { virtual = "." }
+source = { editable = "." }
 dependencies = [
     { name = "fastapi" },
     { name = "jinja2" },
@@ -55,14 +55,19 @@ dependencies = [
     { name = "pixelflow" },
     { name = "platformdirs" },
     { name = "python-multipart" },
-    { name = "pywebview" },
     { name = "uvicorn" },
+]
+
+[package.optional-dependencies]
+desktop = [
+    { name = "pywebview" },
 ]
 
 [package.dev-dependencies]
 dev = [
     { name = "pyinstaller" },
     { name = "pytest" },
+    { name = "pywebview" },
 ]
 
 [package.metadata]
@@ -75,14 +80,16 @@ requires-dist = [
     { name = "pixelflow", specifier = ">=0.11.0" },
     { name = "platformdirs", specifier = ">=4.14.5" },
     { name = "python-multipart", specifier = ">=0.0.33" },
-    { name = "pywebview", specifier = ">=5.3" },
+    { name = "pywebview", marker = "extra == 'desktop'", specifier = ">=5.3" },
     { name = "uvicorn", specifier = ">=0.32" },
 ]
+provides-extras = ["desktop"]
 
 [package.metadata.requires-dev]
 dev = [
     { name = "pyinstaller", specifier = ">=6.11" },
     { name = "pytest", specifier = ">=9.2.0" },
+    { name = "pywebview", specifier = ">=5.3" },
 ]
 
 [[package]]

@@ -9,8 +9,8 @@
 {% extends "base.html" %}
 {% import "components.html" as ui %}
 
-{# The sidebar is this page's menu, so it never collapses here. #}
-{% set sidebar_collapsible = false %}
+{# Settings has its own section sidebar. #}
+{% set has_sidebar = true %}
 
 {% set crumbs = [("Settings", None), (section.label, None)] %}
 
