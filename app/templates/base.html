@@ -1,3 +1,4 @@
+{% import "components.html" as ui %}
 {% set s = settings() %}
 {# Pages with their own navigation sidebar (e.g. Settings) set has_sidebar = true. #}
 {% set show_sidebar = has_sidebar | default(false) %}
@@ -24,6 +25,7 @@
   <script type="module" src="{{ url_for('static', path='js/select.js') }}"></script>
   <script type="module" src="{{ url_for('static', path='js/go.js') }}"></script>
   <script type="module" src="{{ url_for('static', path='js/undo.js') }}"></script>
+  <script type="module" src="{{ url_for('static', path='js/events.js') }}"></script>
   {% block scripts %}{% endblock %}
 </head>
 <body>
@@ -74,6 +76,11 @@
         <div class="topbar__right">
           {% set actions %}{% block actions %}{% endblock %}{% endset %}
           {% if actions | trim %}{{ actions }}<span class="topbar__divider" aria-hidden="true"></span>{% endif %}
+          <button class="topbar__button" type="button" popovertarget="agent-drawer" data-agent-pill title="Connect Claude, Codex, Cursor, or Antigravity">
+            <span class="agent-dot" aria-hidden="true"></span>
+            <span data-agent-label>Connect Agent</span>
+          </button>
+          <span class="topbar__divider" aria-hidden="true"></span>
           {% set job_overview = jobs_overview() %}
           <button class="icon-button jobs-button" type="button" popovertarget="jobs-drawer" aria-label="Jobs" title="Jobs">
             {{ icon("queue-list") }}
@@ -91,6 +98,20 @@
     <main class="app__main{% if bleed %} app__main--bleed{% endif %}">
       {% block content %}{% endblock %}
     </main>
+  </div>
+
+  {# Agent connection drawer: 1-click setup for Claude Code, Claude Desktop, Codex, Cursor, and Antigravity. #}
+  <div id="agent-drawer" class="drawer" popover aria-labelledby="agent-drawer-title">
+    <div class="drawer__header">
+      <h2 class="drawer__title" id="agent-drawer-title">Connect Agent</h2>
+      <button class="icon-button" type="button" popovertarget="agent-drawer" popovertargetaction="hide" aria-label="Close" title="Close">{{ icon("x-mark") }}</button>
+    </div>
+    <div class="drawer__body">
+      {{ ui.text("Use your existing AI agent to query datasets, clean annotations, build mozo workflows, and run jobs. Open pages refresh live, and every change can be undone.", muted=true) }}
+      {% call ui.section("Claude Code (MCP)") %}{{ ui.code("claude mcp add --transport http babasu " ~ request.base_url ~ "mcp", block=true) }}{% endcall %}
+      {% call ui.section("Claude Desktop / Cursor / Codex (stdio MCP)") %}{{ ui.code({"mcpServers": {"babasu": {"command": "babasu", "args": ["mcp", "--url", request.base_url | string]}}} | tojson(indent=2), block=true) }}{% endcall %}
+      {% call ui.section("Install Agent Skill (CLI + Contract)") %}{{ ui.code("babasu skill install claude   # or: codex, cursor, antigravity", block=true) }}{% endcall %}
+    </div>
   </div>
 
   {# Jobs drawer: opens from the jobs button, no JS needed to open or close it. #}

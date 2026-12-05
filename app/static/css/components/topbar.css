@@ -115,3 +115,16 @@
   color: var(--color-text);
   background: var(--color-accent-bg);
 }
+
+.agent-dot {
+  width: 0.45rem;
+  height: 0.45rem;
+  border-radius: 999px;
+  background: var(--color-text-muted);
+  opacity: 0.5;
+}
+
+.topbar__button[data-connected] .agent-dot {
+  background: var(--color-highlight);
+  opacity: 1;
+}

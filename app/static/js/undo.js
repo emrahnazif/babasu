@@ -17,8 +17,10 @@ function show({ redo, text }) {
   toast(redo ? "Redone" : "Undone", text, undefined, { label: redo ? "Undo" : "Redo", run: () => step(!redo) });
 }
 
-async function step(redo) {
-  const response = await fetch(`/api/history/${redo ? "redo" : "undo"}`, { method: "POST" }).catch(() => null);
+// action: undo that one action (e.g. the one an agent's change toast is about), else the latest.
+export async function step(redo, action = null) {
+  const path = action ? `${action}/undo` : redo ? "redo" : "undo";
+  const response = await fetch(`/api/history/${path}`, { method: "POST" }).catch(() => null);
   if (!response?.ok) {
     toast(redo ? "Couldn't redo" : "Couldn't undo", response ? await reason(response) : "The app didn't answer.");
     return;
