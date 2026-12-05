@@ -1,4 +1,4 @@
-"""Which images to show, a project's or across all: the filter behind the project page, its API and the agent.
+"""Which images to show, a dataset's or across all: the filter behind the dataset page, its API and the agent.
 
 A filter is a set of conditions that must all hold:
   - on the image: labelled or unlabelled, its file name contains some text, how many objects it has;
@@ -36,11 +36,11 @@ labelled | unlabelled; name:TEXT (file name contains); objects:RANGE (how many o
 either; quote names with spaces), w:RANGE h:RANGE size:RANGE (pixels; size is both), area:RANGE,
 aspect:RANGE (width/height), edge or edge:no (touches the image edge). `car` is short for (car),
 `-person` for -(person). RANGE: 8..16, 8.., ..16, >8, <16, >=8, <=16 or 8.
-Example: labelled (car size:8..16) -person. Use the project's own class names."""
+Example: labelled (car size:8..16) -person. Use the dataset's own class names."""
 
 
 class FilterError(ValueError):
-    """The filter's text can't be read, or names something the project doesn't have."""
+    """The filter's text can't be read, or names something the dataset doesn't have."""
 
 
 class Range(BaseModel):

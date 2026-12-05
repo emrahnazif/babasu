@@ -1,10 +1,10 @@
-"""Projects and their media (product.md "Projects, media and annotations"). Reads return plain dicts
+"""Datasets and their media (product.md "Datasets, media and annotations"). Reads return plain dicts
 (JSON columns parsed), ready for templates and the API.
 
-An image is a row of `media` with its own id, in one project; its annotations are a list on the
-row. A class is a name on an annotation: a project keeps its classes (name, colour, prompt, in
+An image is a row of `media` with its own id, in one dataset; its annotations are a list on the
+row. A class is a name on an annotation: a dataset keeps its classes (name, colour, prompt, in
 order), and an annotation of a name it hasn't had adds one. Names are matched ignoring case, and an
-annotation written as "Tomato" in a project that has "tomato" is saved as "tomato", so one class
+annotation written as "Tomato" in a dataset that has "tomato" is saved as "tomato", so one class
 never becomes two.
 """
 
@@ -19,15 +19,16 @@ from pydantic import AfterValidator, BaseModel, ConfigDict, Field, StringConstra
 from app import db, jobs, media
 from app.filters import Filter, FilterError, ObjectCondition, quote
 
-# What a project is for. It suggests (an annotator: annotators.SUGGESTED; later what to train), it
-# doesn't restrict: every project may hold every shape. Optional; classification comes later.
+# What a dataset is for. It suggests (an annotator: annotators.SUGGESTED; later what to train), it
+# doesn't restrict: every dataset may hold every shape. Optional; classification comes later.
 Task = Literal["detection", "segmentation", "keypoints"]
 TASKS: dict[Task, str] = {"detection": "Object detection", "segmentation": "Segmentation", "keypoints": "Keypoint detection"}
+Kind = Literal["dataset", "batch"]
 
 # Pixel coordinate on the original image, rounded to 1 decimal.
 Coord = Annotated[float, AfterValidator(lambda v: round(v, 1))]
 
-# What people type for a project and its classes, checked the same way wherever it comes in.
+# What people type for a dataset and its classes, checked the same way wherever it comes in.
 Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
 Description = Annotated[str, StringConstraints(strip_whitespace=True, max_length=2000)]
 ClassName = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)]
@@ -88,11 +89,11 @@ class NewClass(BaseModel):
     prompt: Prompt = Field("", description=PROMPT)
 
 
-HIDDEN = "Hidden on the project's pages (its images and editor don't draw it); the API still has its annotations."
+HIDDEN = "Hidden on the dataset's pages (its images and editor don't draw it); the API still has its annotations."
 
 
 class ClassChange(NewClass):
-    """One class of a project's class list, as it's set (set_classes): an existing one (by its
+    """One class of a dataset's class list, as it's set (set_classes): an existing one (by its
     name) or a new one."""
 
     hidden: bool = Field(False, description=HIDDEN)
@@ -113,7 +114,7 @@ class ClassEdit(BaseModel):
 PALETTE = ["#c82e2d", "#2563eb", "#16a34a", "#d97706", "#9333ea", "#0891b2", "#db2777", "#65a30d"]
 
 PAGE_SIZE = 100  # images per page
-COVER_SIZE = 4  # images shown on a project's card
+COVER_SIZE = 4  # images shown on a dataset's card
 
 
 def _free_color(listed: list[dict]) -> str:
@@ -123,90 +124,99 @@ def _free_color(listed: list[dict]) -> str:
 
 
 def _classes(stored: list[dict]) -> list[dict]:
-    """A project's classes as kept (project.classes), each with its prompt (its name unless set) and
-    whether it's hidden on the project's pages."""
+    """A dataset's classes as kept (dataset.classes), each with its prompt (its name unless set) and
+    whether it's hidden on the dataset's pages."""
     return [{"name": c["name"], "prompt": c.get("prompt") or c["name"], "color": c["color"],
              "hidden": c.get("hidden", False)} for c in stored]
 
 
-def stored_classes(conn: sqlite3.Connection, project_id: int) -> list[dict]:
-    row = conn.execute("SELECT classes FROM project WHERE id = ?", (project_id,)).fetchone()
+def stored_classes(conn: sqlite3.Connection, dataset_id: int) -> list[dict]:
+    row = conn.execute("SELECT classes FROM dataset WHERE id = ?", (dataset_id,)).fetchone()
     return json.loads(row["classes"]) if row else []
 
 
-def classes(conn: sqlite3.Connection, project_id: int) -> list[dict]:
-    """The project's classes (name, prompt, colour), in order."""
-    return _classes(stored_classes(conn, project_id))
+def classes(conn: sqlite3.Connection, dataset_id: int) -> list[dict]:
+    """The dataset's classes (name, prompt, colour), in order."""
+    return _classes(stored_classes(conn, dataset_id))
 
 
-def _project(row: sqlite3.Row) -> dict:
+def _dataset(row: sqlite3.Row) -> dict:
     return dict(row) | {"classes": _classes(json.loads(row["classes"]))}
 
 
-def _row(conn: sqlite3.Connection, project_id: int) -> sqlite3.Row | None:
-    return conn.execute("SELECT * FROM project WHERE id = ?", (project_id,)).fetchone()
+def _row(conn: sqlite3.Connection, dataset_id: int) -> sqlite3.Row | None:
+    return conn.execute("SELECT * FROM dataset WHERE id = ?", (dataset_id,)).fetchone()
 
 
-def get(conn: sqlite3.Connection, project_id: int) -> dict | None:
-    row = _row(conn, project_id)
-    return _project(row) if row else None
+def get(conn: sqlite3.Connection, dataset_id: int) -> dict | None:
+    row = _row(conn, dataset_id)
+    return _dataset(row) if row else None
 
 
-def list_all(conn: sqlite3.Connection, limit: int | None = None, offset: int = 0) -> list[dict]:
-    """Every project, most recently changed first, with its image count, how many of its images
-    are labelled (have an annotation), how many classes it has and the thumbnails of its first few
-    images for its card."""
+def list_all(conn: sqlite3.Connection, limit: int | None = None, offset: int = 0,
+             kind: Kind | None = "dataset", studio_id: str | None = None) -> list[dict]:
+    """Every dataset (or batch, or all when kind=None), most recently changed first, with its image
+    count, how many of its images are labelled, how many classes it has, and cover thumbnails."""
+    clauses, params = [], []
+    if kind is not None:
+        clauses.append("dataset.kind = ?")
+        params.append(kind)
+    if studio_id is not None:
+        clauses.append("dataset.studio_id = ?")
+        params.append(studio_id)
+    where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
     rows = conn.execute(
-        """SELECT project.*, count(media.id) AS image_count,
-                  count(CASE WHEN media.annotations != '[]' THEN 1 END) AS labelled_count,
-                  (SELECT json_group_array(sha256) FROM (
-                      SELECT sha256 FROM media AS first WHERE first.project_id = project.id ORDER BY first.id LIMIT ?)) AS covers
-           FROM project LEFT JOIN media ON media.project_id = project.id
-           GROUP BY project.id ORDER BY project.updated_at DESC, project.id DESC LIMIT ? OFFSET ?""",
-        (COVER_SIZE, -1 if limit is None else limit, offset),
+        f"""SELECT dataset.*, count(media.id) AS image_count,
+                   count(CASE WHEN media.annotations != '[]' THEN 1 END) AS labelled_count,
+                   (SELECT json_group_array(sha256) FROM (
+                       SELECT sha256 FROM media AS first WHERE first.dataset_id = dataset.id ORDER BY first.id LIMIT ?)) AS covers
+            FROM dataset LEFT JOIN media ON media.dataset_id = dataset.id
+            {where}
+            GROUP BY dataset.id ORDER BY dataset.updated_at DESC, dataset.id DESC LIMIT ? OFFSET ?""",
+        (COVER_SIZE, *params, -1 if limit is None else limit, offset),
     ).fetchall()
     listed = []
     for row in rows:
-        project = _project(row) | {"covers": [media.thumb_url(sha) for sha in json.loads(row["covers"])]}
-        project["class_count"] = len(project.pop("classes"))
-        listed.append(project)
+        dataset = _dataset(row) | {"covers": [media.thumb_url(sha) for sha in json.loads(row["covers"])]}
+        dataset["class_count"] = len(dataset.pop("classes"))
+        listed.append(dataset)
     return listed
 
 
-def image_count(conn: sqlite3.Connection, project_id: int) -> int:
-    return conn.execute("SELECT count(*) FROM media WHERE project_id = ?", (project_id,)).fetchone()[0]
+def image_count(conn: sqlite3.Connection, dataset_id: int) -> int:
+    return conn.execute("SELECT count(*) FROM media WHERE dataset_id = ?", (dataset_id,)).fetchone()[0]
 
 
 # The import job's kind (imports.KIND; imports uses this module, so it's named here).
 IMPORT_KIND = "import_images"
 
 
-def detail(conn: sqlite3.Connection, project_id: int, page: int = 1, filter: Filter = Filter(),
+def detail(conn: sqlite3.Connection, dataset_id: int, page: int = 1, filter: Filter = Filter(),
            page_size: int = PAGE_SIZE) -> dict | None:
-    """A project with one page of the images matching `filter` (by file name, `page_size` a page;
+    """A dataset with one page of the images matching `filter` (by file name, `page_size` a page;
     0: none) and their annotations (marking the objects the filter asks for), how many images it
     has and how many are labelled, how many annotations each class has, and whether images are
     being imported into it (`importing`). Raises FilterError for a filter that names a class the
-    project doesn't have."""
-    row = _row(conn, project_id)
+    dataset doesn't have."""
+    row = _row(conn, dataset_id)
     if row is None:
         return None
-    project = _project(row)
-    use = class_use(conn, project_id)
-    project["classes"] = [c | {"annotation_count": use.get(c["name"].casefold(), {}).get("annotations", 0)}
-                          for c in project["classes"]]
-    project["importing"] = bool(_active_jobs(conn, project_id, IMPORT_KIND))
-    return project | _page(conn, filter, project_id, page, page_size)
+    dataset = _dataset(row)
+    use = class_use(conn, dataset_id)
+    dataset["classes"] = [c | {"annotation_count": use.get(c["name"].casefold(), {}).get("annotations", 0)}
+                          for c in dataset["classes"]]
+    dataset["importing"] = bool(_active_jobs(conn, dataset_id, IMPORT_KIND))
+    return dataset | _page(conn, filter, dataset_id, page, page_size)
 
 
-def _page(conn: sqlite3.Connection, filter: Filter, project_id: int | None, page: int, page_size: int) -> dict:
-    """One page of the images matching `filter`, a project's or every project's (by file name,
+def _page(conn: sqlite3.Connection, filter: Filter, dataset_id: int | None, page: int, page_size: int) -> dict:
+    """One page of the images matching `filter`, a dataset's or every dataset's (by file name,
     `page_size` a page; 0: none), marking the objects the filter asks for; how many images there
     are, how many are labelled, and how many match. FilterError as _where."""
-    scope, scope_params = ("media.project_id = ?", [project_id]) if project_id is not None else ("true", [])
+    scope, scope_params = ("media.dataset_id = ?", [dataset_id]) if dataset_id is not None else ("true", [])
     total, labelled = conn.execute(f"SELECT count(*), count(CASE WHEN annotations != '[]' THEN 1 END) FROM media WHERE {scope}",
                                    scope_params).fetchone()
-    where, params = _where(conn, filter, project_id)
+    where, params = _where(conn, filter, dataset_id)
     match_count = total if filter == Filter() else _count(conn, where, params)
     pages = max(1, math.ceil(match_count / page_size)) if page_size else 1
     page = min(max(page, 1), pages)
@@ -217,29 +227,29 @@ def _page(conn: sqlite3.Connection, filter: Filter, project_id: int | None, page
             "page": page, "pages": pages, "images": [_image(r, matches and matches[r["id"]]) for r in rows]}
 
 
-def browse(conn: sqlite3.Connection, filter: Filter = Filter(), page: int = 1, project_id: int | None = None,
+def browse(conn: sqlite3.Connection, filter: Filter = Filter(), page: int = 1, dataset_id: int | None = None,
            page_size: int = PAGE_SIZE) -> dict:
-    """Every project's images matching `filter` (one project's, given one), a page at a time, as
-    detail() has a project's, each captioned with its project's name; and the classes to filter and
-    draw them with: the project's, or every project's (all_classes). FilterError as detail()."""
-    found = _page(conn, filter, project_id, page, page_size)
-    names = dict(conn.execute("SELECT id, name FROM project"))
-    if project_id is None:
+    """Every dataset's images matching `filter` (one dataset's, given one), a page at a time, as
+    detail() has a dataset's, each captioned with its dataset's name; and the classes to filter and
+    draw them with: the dataset's, or every dataset's (all_classes). FilterError as detail()."""
+    found = _page(conn, filter, dataset_id, page, page_size)
+    names = dict(conn.execute("SELECT id, name FROM dataset"))
+    if dataset_id is None:
         listed = all_classes(conn)
     else:
-        use = class_use(conn, project_id)
+        use = class_use(conn, dataset_id)
         listed = [c | {"annotation_count": use.get(c["name"].casefold(), {}).get("annotations", 0)}
-                  for c in classes(conn, project_id)]
+                  for c in classes(conn, dataset_id)]
     return found | {"classes": listed,
-                    "images": [i | {"caption": f"{i['filename']} · {names[i['project_id']]}"} for i in found["images"]]}
+                    "images": [i | {"caption": f"{i['filename']} · {names[i['dataset_id']]}"} for i in found["images"]]}
 
 
 def all_classes(conn: sqlite3.Connection) -> list[dict]:
-    """The classes of every project, one per name (ignoring case: the first project's spelling and
+    """The classes of every dataset, one per name (ignoring case: the first dataset's spelling and
     colour), each with how many annotations of it there are in all."""
     counts = {name.casefold(): n for name, n in conn.execute("SELECT class, count(*) FROM annotation GROUP BY class")}
     merged: dict[str, dict] = {}
-    for (stored,) in conn.execute("SELECT classes FROM project ORDER BY id"):
+    for (stored,) in conn.execute("SELECT classes FROM dataset ORDER BY id"):
         for c in _classes(json.loads(stored)):
             merged.setdefault(c["name"].casefold(), c | {"annotation_count": counts.get(c["name"].casefold(), 0)})
     return list(merged.values())
@@ -250,35 +260,35 @@ def _count(conn: sqlite3.Connection, where: str, params: list) -> int:
 
 
 def named(conn: sqlite3.Connection, text: str, limit: int = 20) -> dict:
-    """Projects and images whose name contains `text` (ignoring case): projects (id, name) and the
-    first `limit` images (media id, file name, project id and name), with how many images match."""
-    found = conn.execute("SELECT id, name FROM project WHERE instr(lower(name), lower(?)) > 0 ORDER BY name", (text,))
-    images = "FROM media JOIN project ON project.id = media.project_id WHERE instr(lower(media.name), lower(?)) > 0"
-    rows = conn.execute(f"""SELECT media.id AS media_id, media.name AS filename, project.id AS project_id,
-                                   project.name AS project {images} ORDER BY media.name, project.name LIMIT ?""", (text, limit))
-    return {"projects": [dict(r) for r in found], "images": [dict(r) for r in rows],
+    """Datasets and images whose name contains `text` (ignoring case): datasets (id, name) and the
+    first `limit` images (media id, file name, dataset id and name), with how many images match."""
+    found = conn.execute("SELECT id, name FROM dataset WHERE instr(lower(name), lower(?)) > 0 ORDER BY name", (text,))
+    images = "FROM media JOIN dataset ON dataset.id = media.dataset_id WHERE instr(lower(media.name), lower(?)) > 0"
+    rows = conn.execute(f"""SELECT media.id AS media_id, media.name AS filename, dataset.id AS dataset_id,
+                                   dataset.name AS dataset {images} ORDER BY media.name, dataset.name LIMIT ?""", (text, limit))
+    return {"datasets": [dict(r) for r in found], "images": [dict(r) for r in rows],
             "image_count": conn.execute(f"SELECT count(*) {images}", (text,)).fetchone()[0]}
 
 
-def sample(conn: sqlite3.Connection, filter: Filter = Filter(), project_id: int | None = None,
+def sample(conn: sqlite3.Connection, filter: Filter = Filter(), dataset_id: int | None = None,
            count: int | None = None, first: int | None = None) -> list[int]:
-    """The ids of the images matching `filter`, a project's or across all: all of them (by file
+    """The ids of the images matching `filter`, a dataset's or across all: all of them (by file
     name), the `first` few, or `count` picked at random. FilterError as detail()."""
-    where, params = _where(conn, filter, project_id)
+    where, params = _where(conn, filter, dataset_id)
     order = "ORDER BY random()" if count else "ORDER BY media.name, media.id"
     return [r[0] for r in conn.execute(f"SELECT media.id FROM media WHERE {where} {order} LIMIT ?",
                                        (*params, count or first or -1))]
 
 
 def image(conn: sqlite3.Connection, media_id: int, filter: Filter = Filter()) -> dict | None:
-    """One image with its annotations, its project, and where the image is among the project's
+    """One image with its annotations, its dataset, and where the image is among the dataset's
     images matching `filter` (by file name): its position, how many match, and the previous and
     next ones."""
     found = conn.execute(f"{_IMAGE_SELECT} WHERE media.id = ?", (media_id,)).fetchone()
     if not found:
         return None
-    project_id = found["project_id"]
-    where, params = _where(conn, filter, project_id)
+    dataset_id = found["dataset_id"]
+    where, params = _where(conn, filter, dataset_id)
     key = (found["name"], media_id)  # file names can repeat, so the id breaks ties
 
     def neighbour(before: bool) -> int | None:
@@ -291,7 +301,7 @@ def image(conn: sqlite3.Connection, media_id: int, filter: Filter = Filter()) ->
         f"SELECT count(*), total((name, id) <= (?, ?)) FROM media WHERE {where}", (*key, *params)).fetchone()
     matches = _matches(conn, filter, [media_id])
     return _image(found, matches and matches[media_id]) | {
-        "project": get(conn, project_id),
+        "dataset": get(conn, dataset_id),
         "filter": filter.text(),
         "position": int(position),
         "match_count": match_count,
@@ -300,7 +310,7 @@ def image(conn: sqlite3.Connection, media_id: int, filter: Filter = Filter()) ->
     }
 
 
-_IMAGE_SELECT = """SELECT media.id, media.project_id, media.name, media.split, media.annotations, media.sha256,
+_IMAGE_SELECT = """SELECT media.id, media.dataset_id, media.name, media.split, media.annotations, media.sha256,
                           media.ext, media.type, media.width, media.height, media.duration, media.frame_count,
                           media.fps, media.sample_fps FROM media"""
 
@@ -311,7 +321,7 @@ def _image(row: sqlite3.Row, matched: set[int] | None = None) -> dict:
     when the filter asks for objects, `matches`: the positions in that list of the objects it found."""
     annotations = json.loads(row["annotations"])
     video = {k: row[k] for k in ("duration", "frame_count", "fps", "sample_fps")} if row["type"].startswith("video/") else None
-    image = {"media_id": row["id"], "project_id": row["project_id"], "filename": row["name"], "split": row["split"],
+    image = {"media_id": row["id"], "dataset_id": row["dataset_id"], "filename": row["name"], "split": row["split"],
              "type": row["type"], "video": video, "width": row["width"], "height": row["height"],
              "class_counts": media.class_counts(annotations),
              "annotations": annotations,
@@ -322,12 +332,12 @@ def _image(row: sqlite3.Row, matched: set[int] | None = None) -> dict:
     return image
 
 
-def drawn(image: dict, project: dict, frame: int | None = None) -> dict:
-    """An image as the project's pages draw it: without the annotations of the project's hidden
+def drawn(image: dict, dataset: dict, frame: int | None = None) -> dict:
+    """An image as the dataset's pages draw it: without the annotations of the dataset's hidden
     classes, and of a video the annotations on `frame` only (the positions the filter matched
     follow); the others kept aside in `hidden` (for the editor to save back as they are). The API
     answers every annotation."""
-    hides = {c["name"].casefold() for c in project["classes"] if c["hidden"]}
+    hides = {c["name"].casefold() for c in dataset["classes"] if c["hidden"]}
 
     def shown(a: dict) -> bool:
         return a["class"].casefold() not in hides and (frame is None or a.get("frame", 0) == frame)
@@ -356,14 +366,14 @@ def frames(conn: sqlite3.Connection, media_id: int) -> list[dict] | None:
 
 def images(conn: sqlite3.Connection, media_ids: list[int]) -> dict:
     """Some images, in the order given (those that exist), each as image pages get it, with the
-    classes to draw them in: their projects', the first project's spelling and colour for a name
+    classes to draw them in: their datasets', the first dataset's spelling and colour for a name
     two of them have."""
     rows = {r["id"]: r for r in conn.execute(f"{_IMAGE_SELECT} WHERE media.id IN (SELECT value FROM json_each(?))",
                                              (json.dumps(media_ids),))}
     found = [_image(rows[m]) for m in media_ids if m in rows]
     drawn: dict[str, dict] = {}
-    for project_id in dict.fromkeys(i["project_id"] for i in found):
-        for c in classes(conn, project_id):
+    for dataset_id in dict.fromkeys(i["dataset_id"] for i in found):
+        for c in classes(conn, dataset_id):
             drawn.setdefault(c["name"].casefold(), c)
     return {"classes": list(drawn.values()), "images": found}
 
@@ -371,9 +381,9 @@ def images(conn: sqlite3.Connection, media_ids: list[int]) -> dict:
 def image_file(conn: sqlite3.Connection, media_id: int, frame: int | None = None) -> dict | None:
     """One image as a model works on it, read cheaply (on every mouse move of the click tool): its
     file (path; of a video, frame `frame`'s, the first if not given: media.frame_file) and its
-    project's task. None if there's none. ValueError: a frame for an image, or one the video hasn't."""
-    row = conn.execute("""SELECT media.sha256, media.ext, media.type, project.task FROM media
-                          JOIN project ON project.id = media.project_id WHERE media.id = ?""", (media_id,)).fetchone()
+    dataset's task. None if there's none. ValueError: a frame for an image, or one the video hasn't."""
+    row = conn.execute("""SELECT media.sha256, media.ext, media.type, dataset.task FROM media
+                          JOIN dataset ON dataset.id = media.dataset_id WHERE media.id = ?""", (media_id,)).fetchone()
     if row is None:
         return None
     if row["type"].startswith("video/"):
@@ -400,11 +410,11 @@ def media_file(conn: sqlite3.Connection, media_id: int) -> dict | None:
 _OF_IMAGE = "a.media_id = media.id"
 
 
-def _where(conn: sqlite3.Connection, filter: Filter, project_id: int | None = None) -> tuple[str, list]:
-    """SQL condition (and parameters) on `media` for the images matching `filter`: a project's, or
-    every project's. Raises FilterError if it names a class there isn't."""
-    parts, params = (["media.project_id = ?"], [project_id]) if project_id is not None else (["true"], [])
-    _known(conn, filter, project_id)
+def _where(conn: sqlite3.Connection, filter: Filter, dataset_id: int | None = None) -> tuple[str, list]:
+    """SQL condition (and parameters) on `media` for the images matching `filter`: a dataset's, or
+    every dataset's. Raises FilterError if it names a class there isn't."""
+    parts, params = (["media.dataset_id = ?"], [dataset_id]) if dataset_id is not None else (["true"], [])
+    _known(conn, filter, dataset_id)
     if filter.show != "all":
         parts.append("media.annotations != '[]'" if filter.show == "labelled" else "media.annotations = '[]'")
     if filter.name:
@@ -421,19 +431,19 @@ def _where(conn: sqlite3.Connection, filter: Filter, project_id: int | None = No
     return " AND ".join(parts), params
 
 
-def _known(conn: sqlite3.Connection, filter: Filter, project_id: int | None) -> None:
-    """FilterError for a class the filter names that the project (or no project) has: a typo would
+def _known(conn: sqlite3.Connection, filter: Filter, dataset_id: int | None) -> None:
+    """FilterError for a class the filter names that the dataset (or no dataset) has: a typo would
     otherwise find nothing and look like an answer."""
     names = {n for c in filter.conditions for n in c.classes}
     if not names:
         return
-    if project_id is not None:
-        have = [c["name"] for c in classes(conn, project_id)]
+    if dataset_id is not None:
+        have = [c["name"] for c in classes(conn, dataset_id)]
     else:
         have = [r[0] for r in conn.execute("SELECT DISTINCT class FROM annotation")]
     known = {n.casefold() for n in have}
     if missing := sorted(n for n in names if n.casefold() not in known):
-        where = "This project has no" if project_id is not None else "No project has a"
+        where = "This dataset has no" if dataset_id is not None else "No dataset has a"
         raise FilterError(f"{where} class “{missing[0]}”; the classes: {', '.join(have) or 'none'}")
 
 
@@ -481,13 +491,13 @@ def _matches(conn: sqlite3.Connection, filter: Filter, media_ids: list[int]) -> 
 STAT_FIELDS = ("class", "w", "h", "area", "aspect", "objects")
 
 
-def stats(conn: sqlite3.Connection, project_id: int, field: str, filter: Filter = Filter(), bins: int = 20) -> dict | None:
+def stats(conn: sqlite3.Connection, dataset_id: int, field: str, filter: Filter = Filter(), bins: int = 20) -> dict | None:
     """How a measure is spread over the images matching `filter`: "class" counts objects per
     class; "w", "h", "area" and "aspect" give a histogram of the objects (those the filter asks
     for, or all of them); "objects" gives a histogram of objects per image."""
-    if _row(conn, project_id) is None:
+    if _row(conn, dataset_id) is None:
         return None
-    where, params = _where(conn, filter, project_id)
+    where, params = _where(conn, filter, dataset_id)
     if field == "objects":
         rows = conn.execute(f"""SELECT n, count(*) FROM (SELECT (SELECT count(*) FROM annotation a WHERE {_OF_IMAGE}) AS n
                                 FROM media WHERE {where}) GROUP BY n ORDER BY n""", params).fetchall()
@@ -499,8 +509,8 @@ def stats(conn: sqlite3.Connection, project_id: int, field: str, filter: Filter 
         rows = conn.execute(f"SELECT a.class, count(*) {objects} GROUP BY a.class ORDER BY 2 DESC", params)
         return {"field": field, "counts": [{"class": name, "objects": n} for name, n in rows]}
     if field not in STAT_FIELDS:
-        if field.casefold() in {c["name"].casefold() for c in stored_classes(conn, project_id)}:
-            raise FilterError(f"“{field}” is a class, not a statistic: GET /api/images?project_id={project_id}"
+        if field.casefold() in {c["name"].casefold() for c in stored_classes(conn, dataset_id)}:
+            raise FilterError(f"“{field}” is a class, not a statistic: GET /api/images?dataset_id={dataset_id}"
                               f"&where={quote(field)} says how many images have one; field=class counts the "
                               "objects of each class")
         raise FilterError(f"There are no statistics for “{field}”; try one of {', '.join(STAT_FIELDS)}")
@@ -521,73 +531,106 @@ def stats(conn: sqlite3.Connection, project_id: int, field: str, filter: Filter 
 
 
 def create(conn: sqlite3.Connection, name: str, description: str = "", task: Task | None = None,
-           annotator: str | None = None, classes: list[ClassChange] = ()) -> int:
-    """Create a project, with an annotator (an id in annotators.FINDERS; None: the suggested one)
-    and these classes (as set_classes sets them). Caller commits. Raises ValueError as set_classes."""
-    project_id = conn.execute("INSERT INTO project (name, description, task, annotator) VALUES (?, ?, ?, ?)",
-                              (name, description, task, annotator)).lastrowid
+           annotator: str | None = None, classes: list[ClassChange] = (),
+           kind: Kind = "dataset", studio_id: str | None = None) -> int:
+    """Create a dataset or Studio batch, with an optional annotator and classes. Caller commits."""
+    dataset_id = conn.execute(
+        "INSERT INTO dataset (name, description, task, annotator, kind, studio_id) VALUES (?, ?, ?, ?, ?, ?)",
+        (name, description, task, annotator, kind, studio_id),
+    ).lastrowid
     if classes:
-        set_classes(conn, project_id, list(classes))
-    return project_id
+        set_classes(conn, dataset_id, list(classes))
+    return dataset_id
 
 
-def update(conn: sqlite3.Connection, project_id: int, name: str, description: str, task: Task | None,
-           annotator: str | None) -> None:
-    """Change a project's name, description, type or annotator. Its annotations stay as they are.
-    Caller commits."""
-    conn.execute("UPDATE project SET name = ?, description = ?, task = ?, annotator = ? WHERE id = ?",
-                 (name, description, task, annotator, project_id))
-    _touch(conn, project_id)
-
-
-def _active_jobs(conn: sqlite3.Connection, project_id: int, kind: str | None = None) -> int:
-    """How many of the project's jobs (of one kind, given one) are queued or running."""
-    return conn.execute(f"SELECT count(*) FROM job WHERE project_id = ?1 AND (?2 IS NULL OR kind = ?2) AND status IN {jobs.ACTIVE}",
-                        (project_id, kind)).fetchone()[0]
-
-
-def deletion(conn: sqlite3.Connection, project_id: int) -> dict:
-    """What deleting the project would remove: its `images` and their `annotations`.
-    `jobs`: how many of its jobs are queued or running; while there are, it can't be deleted."""
-    count = lambda sql: conn.execute(sql, (project_id,)).fetchone()[0]
+def send_to_dataset(conn: sqlite3.Connection, source_id: int, target_id: int | None = None,
+                    name: str | None = None, media_ids: list[int] | None = None) -> dict:
+    """Copy a batch's (or dataset's) media rows into an existing or new dataset (zero file copy).
+    Caller commits. Raises ValueError if source or target doesn't exist."""
+    source = get(conn, source_id)
+    if source is None:
+        raise ValueError(f"There is no dataset or batch {source_id}")
+    if target_id is None:
+        target_id = create(conn, (name or source["name"]).strip() or source["name"],
+                           source["description"], source["task"], source["annotator"], kind="dataset")
+    else:
+        target = get(conn, target_id)
+        if target is None:
+            raise ValueError(f"There is no target dataset {target_id}")
+        if target["kind"] != "dataset":
+            raise ValueError(f"Target {target_id} is a batch, not a dataset")
+    if media_ids is None:
+        media_ids = [r[0] for r in conn.execute("SELECT id FROM media WHERE dataset_id = ? ORDER BY id", (source_id,))]
+    else:
+        valid = {r[0] for r in conn.execute("SELECT id FROM media WHERE dataset_id = ?", (source_id,))}
+        if unknown := sorted(set(media_ids) - valid):
+            raise ValueError(f"Media {unknown} not in source {source_id}")
+    added, _ = add_images(conn, target_id, media_ids) if media_ids else ([], [])
     return {
-        "images": image_count(conn, project_id),
-        "annotations": count("SELECT count(*) FROM annotation a JOIN media m ON m.id = a.media_id WHERE m.project_id = ?"),
-        "jobs": _active_jobs(conn, project_id),
+        "dataset_id": target_id,
+        "dataset_name": get(conn, target_id)["name"],
+        "added": len(added),
+        "already_there": len(media_ids) - len(added),
     }
 
 
-def remove(conn: sqlite3.Connection, project_id: int) -> None:
-    """Delete a project with its images, and commit. The files stay while History can
+def update(conn: sqlite3.Connection, dataset_id: int, name: str, description: str, task: Task | None,
+           annotator: str | None) -> None:
+    """Change a dataset's name, description, type or annotator. Its annotations stay as they are.
+    Caller commits."""
+    conn.execute("UPDATE dataset SET name = ?, description = ?, task = ?, annotator = ? WHERE id = ?",
+                 (name, description, task, annotator, dataset_id))
+    _touch(conn, dataset_id)
+
+
+def _active_jobs(conn: sqlite3.Connection, dataset_id: int, kind: str | None = None) -> int:
+    """How many of the dataset's jobs (of one kind, given one) are queued or running."""
+    return conn.execute(f"SELECT count(*) FROM job WHERE dataset_id = ?1 AND (?2 IS NULL OR kind = ?2) AND status IN {jobs.ACTIVE}",
+                        (dataset_id, kind)).fetchone()[0]
+
+
+def deletion(conn: sqlite3.Connection, dataset_id: int) -> dict:
+    """What deleting the dataset would remove: its `images` and their `annotations`.
+    `jobs`: how many of its jobs are queued or running; while there are, it can't be deleted."""
+    count = lambda sql: conn.execute(sql, (dataset_id,)).fetchone()[0]
+    return {
+        "images": image_count(conn, dataset_id),
+        "annotations": count("SELECT count(*) FROM annotation a JOIN media m ON m.id = a.media_id WHERE m.dataset_id = ?"),
+        "jobs": _active_jobs(conn, dataset_id),
+    }
+
+
+def remove(conn: sqlite3.Connection, dataset_id: int) -> None:
+    """Delete a dataset with its images, and commit. The files stay while History can
     bring the images back (history.purge). Raises ValueError while one of its jobs is queued or running."""
-    if _active_jobs(conn, project_id):
-        raise ValueError("The project has jobs queued or running; cancel them first")
+    if _active_jobs(conn, dataset_id):
+        raise ValueError("The dataset has jobs queued or running; cancel them first")
     with conn:
-        conn.execute("DELETE FROM project WHERE id = ?", (project_id,))
+        conn.execute("DELETE FROM dataset WHERE id = ?", (dataset_id,))
 
 
-def add_images(conn: sqlite3.Connection, project_id: int, media_ids: list[int]) -> tuple[list[int], list[int]]:
-    """Copy images and videos (of any project) into this one, with their annotations, names, splits
+def add_images(conn: sqlite3.Connection, dataset_id: int, media_ids: list[int]) -> tuple[list[int], list[int]]:
+    """Copy images and videos (of any dataset) into this one, with their annotations, names, splits
     and what workflows looked for on them (a video with its length, frames and the rate it's worked
     at): new rows on the same files. One whose file it has already stays as it is. The new rows' ids, and each image's id
     here (a copy's, or the one it had already), in the order given. Caller commits."""
     added = sorted(r[0] for r in conn.execute(
-        """INSERT INTO media (project_id, sha256, ext, type, width, height, name, split, annotations, analysed,
+        """INSERT INTO media (dataset_id, sha256, ext, type, width, height, name, split, annotations, analysed,
                               duration, frame_count, fps, sample_fps)
            SELECT ?, sha256, ext, type, width, height, name, split, annotations, analysed, duration, frame_count, fps,
                   sample_fps FROM media WHERE id IN (SELECT value FROM json_each(?)) ON CONFLICT DO NOTHING RETURNING id""",
-        (project_id, json.dumps(media_ids))))
-    _arrived(conn, project_id, added)
+        (dataset_id, json.dumps(media_ids))))
+    _arrived(conn, dataset_id, added)
     here = dict(conn.execute(
-        """SELECT given.id, copy.id FROM media given JOIN media copy ON copy.sha256 = given.sha256 AND copy.project_id = ?
-           WHERE given.id IN (SELECT value FROM json_each(?))""", (project_id, json.dumps(media_ids))).fetchall())
+        """SELECT given.id, copy.id FROM media given JOIN media copy ON copy.sha256 = given.sha256 AND copy.dataset_id = ?
+           WHERE given.id IN (SELECT value FROM json_each(?))""", (dataset_id, json.dumps(media_ids))).fetchall())
     return added, [here[m] for m in media_ids]
 
 
-def _arrived(conn: sqlite3.Connection, project_id: int, media_ids: list[int]) -> None:
-    """Images that came into the project (copied, moved) with their annotations: the classes it
+def _arrived(conn: sqlite3.Connection, dataset_id: int, media_ids: list[int]) -> None:
+    """Images that came into the dataset (copied, moved) with their annotations: the classes it
     hasn't had are added, and those it has are spelt its way, on the images where that changes."""
-    stored = stored_classes(conn, project_id)
+    stored = stored_classes(conn, dataset_id)
     count = len(stored)
     for row in conn.execute("SELECT id, annotations FROM media WHERE id IN (SELECT value FROM json_each(?))",
                             (json.dumps(media_ids),)).fetchall():
@@ -595,13 +638,13 @@ def _arrived(conn: sqlite3.Connection, project_id: int, media_ids: list[int]) ->
         if (spelt := _spelt(stored, [dict(o) for o in objects])) != objects:
             conn.execute("UPDATE media SET annotations = ? WHERE id = ?", (json.dumps(spelt), row["id"]))
     if len(stored) > count:
-        conn.execute("UPDATE project SET classes = ? WHERE id = ?", (json.dumps(stored), project_id))
+        conn.execute("UPDATE dataset SET classes = ? WHERE id = ?", (json.dumps(stored), dataset_id))
     if media_ids:
-        _touch(conn, project_id)
+        _touch(conn, dataset_id)
 
 
 def _media_row(conn: sqlite3.Connection, media_id: int) -> sqlite3.Row | None:
-    return conn.execute("SELECT project_id, name, type, annotations FROM media WHERE id = ?", (media_id,)).fetchone()
+    return conn.execute("SELECT dataset_id, name, type, annotations FROM media WHERE id = ?", (media_id,)).fetchone()
 
 
 def set_sample_fps(conn: sqlite3.Connection, media_id: int, sample_fps: float) -> dict | None:
@@ -615,16 +658,16 @@ def set_sample_fps(conn: sqlite3.Connection, media_id: int, sample_fps: float) -
     return row and {"filename": row["name"], "sample_fps": row["sample_fps"]}
 
 
-def timeline(image: dict, frames: list[dict], project: dict, hide: bool = False) -> list[dict]:
-    """A video's classes over its length: per class it has (the project's order and colours; `hide`:
-    those the project hides left out, as its page draws them), the stretches of its worked
+def timeline(image: dict, frames: list[dict], dataset: dict, hide: bool = False) -> list[dict]:
+    """A video's classes over its length: per class it has (the dataset's order and colours; `hide`:
+    those the dataset hides left out, as its page draws them), the stretches of its worked
     `frames` (frames()) an object of it is on, each [start, end] in seconds."""
     on: dict[str, set[int]] = {}
     for a in image["annotations"]:
         on.setdefault(a["class"].casefold(), set()).add(a.get("frame", 0))
     ends = [f["time"] for f in frames[1:]] + [image["video"]["duration"]]
     rows = []
-    for c in project["classes"]:
+    for c in dataset["classes"]:
         there = on.get(c["name"].casefold())
         if not there or (hide and c["hidden"]):
             continue
@@ -655,7 +698,7 @@ def set_annotations(conn: sqlite3.Connection, media_id: int, annotations: list[A
             raise ValueError("An image has no frames: leave out frame")
         kept = [a for a in json.loads(row["annotations"]) if a.get("frame", 0) != frame]
         objects = kept + [o | {"frame": frame} for o in objects]
-    save(conn, media_id, row["project_id"], objects)
+    save(conn, media_id, row["dataset_id"], objects)
     return row["name"]
 
 
@@ -663,47 +706,47 @@ Change = Literal["delete_objects", "set_class", "remove_images", "copy_images", 
 EXAMPLES = 4  # images a change names as examples
 
 
-def change(conn: sqlite3.Connection, project_id: int, filter: Filter, action: Change, class_name: str | None = None,
-           to_project: int | None = None) -> dict | None:
-    """Change the project's images matching `filter` all at once, as one action (History undoes it
+def change(conn: sqlite3.Connection, dataset_id: int, filter: Filter, action: Change, class_name: str | None = None,
+           to_dataset: int | None = None) -> dict | None:
+    """Change the dataset's images matching `filter` all at once, as one action (History undoes it
     whole): delete the objects the filter names in brackets, e.g. (car w:<10), or give them the
-    class `class_name`; remove the images from the project; or copy or move them, with their
-    objects, to `to_project` (images whose file it has already stay as they are, in both). Returns
+    class `class_name`; remove the images from the dataset; or copy or move them, with their
+    objects, to `to_dataset` (images whose file it has already stay as they are, in both). Returns
     how many images (and objects) it changed and the first few images; a preview is this, rolled
-    back. None if there's no such project. Caller commits. Raises ValueError saying why it can't."""
-    if _row(conn, project_id) is None:
+    back. None if there's no such dataset. Caller commits. Raises ValueError saying why it can't."""
+    if _row(conn, dataset_id) is None:
         return None
-    media_ids = sample(conn, filter, project_id)
+    media_ids = sample(conn, filter, dataset_id)
     if action in ("delete_objects", "set_class"):
         if action == "set_class" and not class_name:
             raise ValueError("Give class: the class the objects become")
-        return {"action": action} | _rewrite(conn, project_id, filter, media_ids, class_name if action == "set_class" else None)
+        return {"action": action} | _rewrite(conn, dataset_id, filter, media_ids, class_name if action == "set_class" else None)
     if action == "remove_images":
         conn.execute("DELETE FROM media WHERE id IN (SELECT value FROM json_each(?))", (json.dumps(media_ids),))
-        _touch(conn, project_id)
+        _touch(conn, dataset_id)
         return {"action": action, "images": len(media_ids), "examples": media_ids[:EXAMPLES]}
-    if to_project is None or to_project == project_id or _row(conn, to_project) is None:
-        raise ValueError("Give to_project: another project's id")
+    if to_dataset is None or to_dataset == dataset_id or _row(conn, to_dataset) is None:
+        raise ValueError("Give to_dataset: another dataset's id")
     if action == "move_images":
         moved = [r[0] for r in conn.execute(
-            f"""UPDATE OR IGNORE media SET project_id = ?, updated_at = {db.NOW}
-               WHERE id IN (SELECT value FROM json_each(?)) RETURNING id""", (to_project, json.dumps(media_ids)))]
-        _arrived(conn, to_project, moved)
-        _touch(conn, project_id)
+            f"""UPDATE OR IGNORE media SET dataset_id = ?, updated_at = {db.NOW}
+               WHERE id IN (SELECT value FROM json_each(?)) RETURNING id""", (to_dataset, json.dumps(media_ids)))]
+        _arrived(conn, to_dataset, moved)
+        _touch(conn, dataset_id)
         done = moved
     else:
-        done, _ = add_images(conn, to_project, media_ids)
+        done, _ = add_images(conn, to_dataset, media_ids)
     objects = conn.execute("SELECT count(*) FROM annotation WHERE media_id IN (SELECT value FROM json_each(?))",
                            (json.dumps(done),)).fetchone()[0]
     return {"action": action, "images": len(done), "objects": objects, "examples": done[:EXAMPLES],
             "already_in_target": len(media_ids) - len(done)}
 
 
-def _rewrite(conn: sqlite3.Connection, project_id: int, filter: Filter, media_ids: list[int], class_name: str | None) -> dict:
+def _rewrite(conn: sqlite3.Connection, dataset_id: int, filter: Filter, media_ids: list[int], class_name: str | None) -> dict:
     """Delete the objects the filter names (class_name None), or give them class_name: those images'
     and objects' counts, and the first images."""
     matches = _matches(conn, filter, media_ids)
-    known = stored_classes(conn, project_id)
+    known = stored_classes(conn, dataset_id)
     if matches is None:
         name = quote(known[0]["name"]) if known else "car"
         raise ValueError(f"Say which objects in where, in brackets: ({name}) for every {name}, ({name} w:<80) for "
@@ -715,7 +758,7 @@ def _rewrite(conn: sqlite3.Connection, project_id: int, filter: Filter, media_id
             found = {i for i in found if stored[i]["class"].casefold() != class_name.casefold()}
         if not found:
             continue
-        save(conn, media_id, project_id, [o for i, o in enumerate(stored) if i not in found] if class_name is None
+        save(conn, media_id, dataset_id, [o for i, o in enumerate(stored) if i not in found] if class_name is None
               else [o | {"class": class_name} if i in found else o for i, o in enumerate(stored)], known)
         changed.append(media_id)
         objects += len(found)
@@ -723,7 +766,7 @@ def _rewrite(conn: sqlite3.Connection, project_id: int, filter: Filter, media_id
 
 
 def _spelt(stored: list[dict], objects: list[dict]) -> list[dict]:
-    """These annotations with each class spelt as the project (its classes as kept, `stored`) spells
+    """These annotations with each class spelt as the dataset (its classes as kept, `stored`) spells
     it; a name it hasn't had is added to `stored`, with a colour of its own."""
     spellings = {c["name"].casefold(): c["name"] for c in stored}
     for o in objects:
@@ -734,18 +777,18 @@ def _spelt(stored: list[dict], objects: list[dict]) -> list[dict]:
     return objects
 
 
-def save(conn: sqlite3.Connection, media_id: int, project_id: int, objects: list[dict],
+def save(conn: sqlite3.Connection, media_id: int, dataset_id: int, objects: list[dict],
           stored: list[dict] | None = None) -> None:
-    """Write an image's annotations (all of them, as stored), spelt the project's way (_spelt;
+    """Write an image's annotations (all of them, as stored), spelt the dataset's way (_spelt;
     `stored`: its classes, read once for many images), keeping a class it hasn't had, and mark the
-    image and its project changed."""
-    stored = stored_classes(conn, project_id) if stored is None else stored
+    image and its dataset changed."""
+    stored = stored_classes(conn, dataset_id) if stored is None else stored
     count = len(stored)
     _spelt(stored, objects)
     if len(stored) > count:
-        conn.execute("UPDATE project SET classes = ? WHERE id = ?", (json.dumps(stored), project_id))
+        conn.execute("UPDATE dataset SET classes = ? WHERE id = ?", (json.dumps(stored), dataset_id))
     conn.execute(f"UPDATE media SET annotations = ?, updated_at = {db.NOW} WHERE id = ?", (json.dumps(objects), media_id))
-    _touch(conn, project_id)
+    _touch(conn, dataset_id)
 
 
 def corners(a: dict) -> tuple[float, float, float, float] | None:
@@ -775,23 +818,23 @@ def including(listed: list[dict], names) -> list[dict]:
     return listed + [{"name": n, "prompt": n, "color": None} for n in new.values()]
 
 
-def set_prompts(conn: sqlite3.Connection, project_id: int, prompts: dict[str, str]) -> None:
+def set_prompts(conn: sqlite3.Connection, dataset_id: int, prompts: dict[str, str]) -> None:
     """Change the prompts of some classes (class name -> prompt), the text sent to annotators; a
-    name the project hasn't yet becomes a class. An empty prompt goes back to the class's name.
+    name the dataset hasn't yet becomes a class. An empty prompt goes back to the class's name.
     Caller commits."""
-    _keep(conn, project_id, with_prompts(including(classes(conn, project_id), prompts), prompts))
+    _keep(conn, dataset_id, with_prompts(including(classes(conn, dataset_id), prompts), prompts))
 
 
-def _keep(conn: sqlite3.Connection, project_id: int, listed: list[dict]) -> list[dict]:
-    """Keep these as the project's classes, in order, each with its colour (a free one if it has
+def _keep(conn: sqlite3.Connection, dataset_id: int, listed: list[dict]) -> list[dict]:
+    """Keep these as the dataset's classes, in order, each with its colour (a free one if it has
     none), its prompt when it isn't the name, and hidden when it is; returns them as classes() does."""
     kept = []
     for c in listed:
         kept.append({"name": c["name"], "color": (c.get("color") or _free_color(kept)).lower()}
                     | ({"prompt": c["prompt"]} if c.get("prompt") and c["prompt"] != c["name"] else {})
                     | ({"hidden": True} if c.get("hidden") else {}))
-    conn.execute("UPDATE project SET classes = ? WHERE id = ?", (json.dumps(kept), project_id))
-    _touch(conn, project_id)
+    conn.execute("UPDATE dataset SET classes = ? WHERE id = ?", (json.dumps(kept), dataset_id))
+    _touch(conn, dataset_id)
     return _classes(kept)
 
 
@@ -803,22 +846,22 @@ def _class(listed: list[dict], name: str) -> dict:
     return found
 
 
-def class_use(conn: sqlite3.Connection, project_id: int) -> dict[str, dict]:
-    """Per class (its name, case-folded): how many annotations of it the project's images have, and
+def class_use(conn: sqlite3.Connection, dataset_id: int) -> dict[str, dict]:
+    """Per class (its name, case-folded): how many annotations of it the dataset's images have, and
     on how many images."""
     rows = conn.execute("""SELECT a.class, count(*), count(DISTINCT a.media_id) FROM annotation a
-                           JOIN media m ON m.id = a.media_id WHERE m.project_id = ? GROUP BY a.class""", (project_id,))
+                           JOIN media m ON m.id = a.media_id WHERE m.dataset_id = ? GROUP BY a.class""", (dataset_id,))
     return {name.casefold(): {"annotations": n, "images": k} for name, n, k in rows}
 
 
-def set_classes(conn: sqlite3.Connection, project_id: int, listed: list[ClassChange]) -> list[dict]:
-    """Set the project's class list to these, in this order: classes it has (by name, ignoring case)
+def set_classes(conn: sqlite3.Connection, dataset_id: int, listed: list[ClassChange]) -> list[dict]:
+    """Set the dataset's class list to these, in this order: classes it has (by name, ignoring case)
     keep their colour unless given another; new ones are added; one left out is removed. Images are
     never changed: a class images have can't be removed (clear its annotations first, or hide it).
     Returns the classes as set. Caller commits.
 
     Raises ValueError for a name given twice, or a class left out that images have."""
-    current = {c["name"].casefold(): c for c in classes(conn, project_id)}
+    current = {c["name"].casefold(): c for c in classes(conn, dataset_id)}
     keep, seen = [], set()
     for c in listed:
         if c.name.casefold() in seen:
@@ -827,38 +870,38 @@ def set_classes(conn: sqlite3.Connection, project_id: int, listed: list[ClassCha
         old = current.get(c.name.casefold())
         keep.append({"name": old["name"] if old else c.name, "prompt": c.prompt or c.name, "hidden": c.hidden,
                      "color": c.color or (old["color"] if old else None)})
-    use = class_use(conn, project_id)
+    use = class_use(conn, dataset_id)
     if used := [current[n]["name"] for n in current if n not in seen and n in use]:
         name = used[0]
         raise ValueError(f"Images have {name} ({use[name.casefold()]['annotations']} annotations): clear them first "
-                         f"to remove it, or hide it: POST /api/projects/{project_id}/classes/clear "
+                         f"to remove it, or hide it: POST /api/datasets/{dataset_id}/classes/clear "
                          f"{json.dumps({'name': name, 'dry_run': False})} deletes them")
-    return _keep(conn, project_id, keep)
+    return _keep(conn, dataset_id, keep)
 
 
-def edit_classes(conn: sqlite3.Connection, project_id: int, add: list[NewClass] = (),
+def edit_classes(conn: sqlite3.Connection, dataset_id: int, add: list[NewClass] = (),
                  change: list[ClassEdit] = (), remove: list[ClassName] = ()) -> list[dict]:
-    """Add, change (colour, prompt, hidden) and remove some of the project's classes; the others stay
+    """Add, change (colour, prompt, hidden) and remove some of the dataset's classes; the others stay
     as they are. Added ones go last. Images are never changed (set_classes). Returns the classes as
     set_classes does. Caller commits. Raises ValueError for a class it doesn't have (saying which it
     has) or as set_classes."""
-    current = classes(conn, project_id)
+    current = classes(conn, dataset_id)
     rows = {c["name"].casefold(): {"name": c["name"], "color": c["color"], "hidden": c["hidden"],
                                    "prompt": "" if c["prompt"] == c["name"] else c["prompt"]} for c in current}
     for e in change:
         rows[_class(current, e.name)["name"].casefold()].update(e.model_dump(include={"prompt", "color", "hidden"}, exclude_none=True))
     for name in remove:
         del rows[_class(current, name)["name"].casefold()]
-    return set_classes(conn, project_id, [ClassChange(**r) for r in rows.values()]
+    return set_classes(conn, dataset_id, [ClassChange(**r) for r in rows.values()]
                        + [ClassChange(**c.model_dump()) for c in add])
 
 
-def _relabel(conn: sqlite3.Connection, project_id: int, name: str, to: str | None) -> dict:
-    """Give a class's annotations on the project's images another class (`to`), or delete them
+def _relabel(conn: sqlite3.Connection, dataset_id: int, name: str, to: str | None) -> dict:
+    """Give a class's annotations on the dataset's images another class (`to`), or delete them
     (None): how many annotations on how many images."""
     rows = conn.execute("""SELECT DISTINCT m.id, m.annotations FROM media m JOIN annotation a ON a.media_id = m.id
-                           WHERE m.project_id = ? AND a.class = ?""", (project_id, name)).fetchall()
-    stored, objects = stored_classes(conn, project_id), 0
+                           WHERE m.dataset_id = ? AND a.class = ?""", (dataset_id, name)).fetchall()
+    stored, objects = stored_classes(conn, dataset_id), 0
     for row in rows:
         after = []
         for o in json.loads(row["annotations"]):
@@ -868,28 +911,28 @@ def _relabel(conn: sqlite3.Connection, project_id: int, name: str, to: str | Non
                 objects += 1
                 if to is not None:
                     after.append(o | {"class": to})
-        save(conn, row["id"], project_id, after, stored)
+        save(conn, row["id"], dataset_id, after, stored)
     return {"images": len(rows), "annotations": objects}
 
 
-def rename_class(conn: sqlite3.Connection, project_id: int, name: str, new_name: str) -> dict:
-    """Rename a class, on the project's images too (into another class's name: merged into it, which
+def rename_class(conn: sqlite3.Connection, dataset_id: int, name: str, new_name: str) -> dict:
+    """Rename a class, on the dataset's images too (into another class's name: merged into it, which
     keeps its own colour and prompt): how many annotations on how many images. Caller commits.
     Raises ValueError for a class it doesn't have."""
-    current = classes(conn, project_id)
+    current = classes(conn, dataset_id)
     old = _class(current, name)
     into = next((c for c in current if c["name"].casefold() == new_name.casefold() and c is not old), None)
     listed = [c for c in current if c is not old] if into else [c | {"name": new_name} if c is old else c for c in current]
-    _keep(conn, project_id, listed)
-    return _relabel(conn, project_id, old["name"], into["name"] if into else new_name)
+    _keep(conn, dataset_id, listed)
+    return _relabel(conn, dataset_id, old["name"], into["name"] if into else new_name)
 
 
-def clear_class(conn: sqlite3.Connection, project_id: int, name: str) -> dict:
-    """Delete a class's annotations from the project's images; the class stays, now on none (so it
+def clear_class(conn: sqlite3.Connection, dataset_id: int, name: str) -> dict:
+    """Delete a class's annotations from the dataset's images; the class stays, now on none (so it
     can be removed): how many annotations on how many images. Caller commits. Raises ValueError for
     a class it doesn't have."""
-    return _relabel(conn, project_id, _class(classes(conn, project_id), name)["name"], None)
+    return _relabel(conn, dataset_id, _class(classes(conn, dataset_id), name)["name"], None)
 
 
-def _touch(conn: sqlite3.Connection, project_id: int) -> None:
-    conn.execute(f"UPDATE project SET updated_at = {db.NOW} WHERE id = ?", (project_id,))
+def _touch(conn: sqlite3.Connection, dataset_id: int) -> None:
+    conn.execute(f"UPDATE dataset SET updated_at = {db.NOW} WHERE id = ?", (dataset_id,))

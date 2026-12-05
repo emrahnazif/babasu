@@ -9,9 +9,9 @@ import sqlite3
 from contextlib import closing
 from pathlib import Path
 
-from app import db, jobs, media, projects
+from app import datasets, db, jobs, media
 
-KIND = projects.IMPORT_KIND
+KIND = datasets.IMPORT_KIND
 
 
 def find_media(paths: list[str]) -> tuple[list[tuple[Path, str]], list[tuple[Path, str]], list[str]]:
@@ -50,16 +50,41 @@ def name_for(paths: list[str]) -> str:
     return first if len(paths) == 1 else f"{first} and {len(paths) - 1} more"
 
 
-def into_new_project(conn: sqlite3.Connection, paths: list[str]) -> tuple[int, int]:
-    """A project made from these files and folders (named after them), and the import job filling
-    it: (project id, job id)."""
+def into_new_dataset(conn: sqlite3.Connection, paths: list[str], kind: datasets.Kind = "dataset",
+                     studio_id: str | None = None) -> tuple[int, int]:
+    """A dataset or Studio batch made from these files and folders (named after them), and the
+    import job filling it: (dataset id, job id)."""
     with conn:
-        project_id = projects.create(conn, name_for(paths))
-    return project_id, jobs.start(conn, KIND, {"paths": paths, "project_id": project_id}, project_id)
+        dataset_id = datasets.create(conn, name_for(paths), kind=kind, studio_id=studio_id)
+    return dataset_id, jobs.start(conn, KIND, {"paths": paths, "dataset_id": dataset_id}, dataset_id)
+
+
+def store_uploads(conn: sqlite3.Connection, dataset_id: int, uploads: list,
+                  names: list[str] | None = None) -> dict:
+    """Store uploaded files (UploadFile objects) into a dataset or batch, deduplicated by SHA-256.
+    Each valid file commits in its own transaction; unsupported files are skipped."""
+    added = duplicates = skipped = 0
+    media_ids: list[int] = []
+    for index, upload in enumerate(uploads):
+        raw_name = (names[index] if names and index < len(names) and names[index].strip() else upload.filename or "").strip()
+        if not raw_name:
+            continue
+        try:
+            with conn:
+                media_id, is_new = media.store_upload(conn, dataset_id, raw_name, upload.file)
+        except (media.NotMedia, OSError):
+            skipped += 1
+        else:
+            media_ids.append(media_id)
+            if is_new:
+                added += 1
+            else:
+                duplicates += 1
+    return {"added": added, "already_there": duplicates, "skipped": skipped, "media_ids": media_ids}
 
 
 @jobs.kind(KIND, lane="io", title="Import images")
-def import_images(ctx: jobs.Context, paths: list[str], project_id: int) -> dict:
+def import_images(ctx: jobs.Context, paths: list[str], dataset_id: int) -> dict:
     ctx.advance(0, "Looking for images…")  # the total isn't known yet: the bar is indeterminate
     images, others, missing = find_media(paths)
     files = images + others  # a file given directly is tried all the same: its content decides
@@ -77,7 +102,7 @@ def import_images(ctx: jobs.Context, paths: list[str], project_id: int) -> dict:
                 break
             try:
                 with conn:  # one file, one transaction
-                    _, is_new = media.store_file(conn, project_id, file, name)
+                    _, is_new = media.store_file(conn, dataset_id, file, name)
             except (media.NotMedia, OSError) as exc:
                 skipped += 1
                 ctx.log(f"Skipped {name}: {str(exc) or 'not a readable image'}")

@@ -24,7 +24,7 @@ from mozo import weights
 from mozo.image import load_image
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from app import config, projects, runs, settings, vision
+from app import config, datasets, runs, settings, vision
 
 # The click models, in the menu's order: "family/variant" -> name. One SAM 2, the large one: every
 # model takes about the same time a click (40-50 ms), so a bigger one costs only its prepare,
@@ -51,7 +51,7 @@ class Prompt(BaseModel):
     points: list[Point] = Field(default=[], description="x, y clicks.")
     labels: list[int] = Field(default=[], description="One per point: 1 includes it, 0 leaves it out.")
     box: tuple[float, float, float, float] | None = Field(default=None, description="x1, y1, x2, y2.")
-    class_: projects.ClassName = Field(alias="class", description="The class the object is for (its name); the answer is an annotation of it.")
+    class_: datasets.ClassName = Field(alias="class", description="The class the object is for (its name); the answer is an annotation of it.")
 
     @model_validator(mode="after")
     def _a_prompt(self):
@@ -148,7 +148,7 @@ def prepare(conn, path: Path) -> None:
     _model(conn).prepare(_pixels(path))
 
 
-def segment(conn, path: Path, prompt: Prompt, task: projects.Task | None) -> projects.Annotation | None:
+def segment(conn, path: Path, prompt: Prompt, task: datasets.Task | None) -> datasets.Annotation | None:
     """The object the prompt points at, as an annotation of `prompt.class_`: its box, and unless the
     project is a detection one its polygon too; None if nothing was found. Raises
     Superseded if a newer call came while this one waited; LookupError or Loading as _model()."""

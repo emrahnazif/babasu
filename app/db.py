@@ -18,15 +18,15 @@ NOW = f"strftime('{TIME}', 'now')"
 
 # The user's data: every write to these tables is kept in `history` (app/history.py) by triggers
 # migrate() makes from their columns. Not `annotation` (its triggers rebuild it from media).
-HISTORY_TABLES = ("project", "media")
+HISTORY_TABLES = ("dataset", "media")
 
 
 @dataclass(frozen=True)
 class Action:
     """What is being done now, whose writes are undone together: one request, job or agent turn."""
 
-    source: str  # request, job, agent, app
-    label: str  # "DELETE /api/projects/7", the job, the person's message
+    source: str  # request, job, mcp, app
+    label: str  # "DELETE /api/datasets/7", the job, or MCP call
     id: str = field(default_factory=lambda: secrets.token_hex(8))
 
 

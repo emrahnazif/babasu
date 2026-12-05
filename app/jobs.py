@@ -125,7 +125,7 @@ class Context:
 # --- Starting and controlling jobs (any thread, any connection) ---
 
 
-def start(conn: sqlite3.Connection, kind_name: str, params: dict, project_id: int | None = None) -> int:
+def start(conn: sqlite3.Connection, kind_name: str, params: dict, dataset_id: int | None = None) -> int:
     """Queue a job and return its id, waiting for what its kind needs. Commits, so the lane's
     worker can see it."""
     known = _kinds[kind_name]
@@ -134,8 +134,8 @@ def start(conn: sqlite3.Connection, kind_name: str, params: dict, project_id: in
     message = "Waiting for " + ", ".join(_label(row["id"], row["kind"]) for row in waited) if waits_for else ""
     with conn:
         job_id = conn.execute(
-            "INSERT INTO job (kind, project_id, params, waits_for, message) VALUES (?, ?, ?, ?, ?)",
-            (kind_name, project_id, json.dumps(params), json.dumps(waits_for), message),
+            "INSERT INTO job (kind, dataset_id, params, waits_for, message) VALUES (?, ?, ?, ?, ?)",
+            (kind_name, dataset_id, json.dumps(params), json.dumps(waits_for), message),
         ).lastrowid
     _wake[known.lane].set()
     return job_id
@@ -165,16 +165,16 @@ def cancel(conn: sqlite3.Connection, job_id: int) -> None:
 
 def retry(conn: sqlite3.Connection, job_id: int) -> int | None:
     """Start a new job with the same kind and parameters. None if the job can't be retried."""
-    row = conn.execute("SELECT kind, params, project_id, status FROM job WHERE id = ?", (job_id,)).fetchone()
+    row = conn.execute("SELECT kind, params, dataset_id, status FROM job WHERE id = ?", (job_id,)).fetchone()
     if row is None or row["status"] not in RETRYABLE or row["kind"] not in _kinds:  # same rule as can_retry
         return None
-    return start(conn, row["kind"], json.loads(row["params"]), row["project_id"])
+    return start(conn, row["kind"], json.loads(row["params"]), row["dataset_id"])
 
 
 # --- Reading ---
 
 
-_SELECT = "SELECT job.*, project.name AS project_name FROM job LEFT JOIN project ON project.id = job.project_id"
+_SELECT = "SELECT job.*, dataset.name AS dataset_name FROM job LEFT JOIN dataset ON dataset.id = job.dataset_id"
 
 
 def _summary(result: dict | None, error: str | None) -> str:

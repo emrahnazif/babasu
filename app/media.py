@@ -11,6 +11,7 @@ goes when no row and no history entry names it any more (history.purge, forget).
 import hashlib
 import io
 import json
+import os
 import secrets
 import shutil
 import sqlite3
@@ -58,6 +59,29 @@ def path(sha256: str, ext: str) -> Path:
     return config.MEDIA_DIR / _relpath(sha256, ext)
 
 
+def temp_file(ext: str) -> Path:
+    """A fresh temporary file inside MEDIA_DIR (same filesystem for atomic move into place)."""
+    config.MEDIA_DIR.mkdir(parents=True, exist_ok=True)
+    return config.MEDIA_DIR / f".{secrets.token_hex(8)}.{ext.lstrip('.')}"
+
+
+def store_upload(conn: sqlite3.Connection, dataset_id: int, filename: str, stream) -> tuple[int, bool]:
+    """Store an uploaded image or video from a binary stream (e.g. UploadFile.file) under `filename`.
+    Videos stream directly to disk so large uploads don't sit in RAM; images are decoded and stored
+    upright as in store(). Raises NotMedia for unsupported or unreadable files."""
+    if is_video(filename):
+        ext = Path(filename).suffix.lower().lstrip(".")
+        tmp = temp_file(ext)
+        try:
+            with tmp.open("wb") as out:
+                shutil.copyfileobj(stream, out, length=1 << 20)
+            return store_video(conn, dataset_id, tmp, filename, move=True)
+        except BaseException:
+            tmp.unlink(missing_ok=True)
+            raise
+    return store(conn, dataset_id, stream.read(), filename)
+
+
 def url(sha256: str, ext: str) -> str:
     return f"/media/{_relpath(sha256, ext)}"
 
@@ -66,14 +90,26 @@ def thumb_url(sha256: str) -> str:
     return url(sha256, "thumb.webp")
 
 
-def store(conn: sqlite3.Connection, project_id: int, data: bytes, name: str) -> tuple[int, bool]:
-    """Store an image in a project under the file name it came with: its media id, and whether it's
-    new there (a project has a file once: the same file again keeps the row it has). Caller commits.
+def _hardlink(source: Path, dest: Path) -> bool:
+    """Link `source` to `dest` on the same filesystem without copying bytes; False across volumes."""
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        os.link(source, dest)
+        return True
+    except FileExistsError:
+        return True
+    except OSError:
+        return False
 
-    The file is written once for every project (named by its content), with its thumbnail.
-    EXIF rotation is applied here, so stored pixels are upright and width/height are true;
-    annotations then never depend on a rotation flag.
-    Raises NotMedia for anything that isn't a supported image.
+
+def store(conn: sqlite3.Connection, dataset_id: int, data: bytes, name: str,
+          source: Path | None = None) -> tuple[int, bool]:
+    """Store an image in a dataset under the file name it came with: its media id, and whether it's
+    new there (a dataset has a file once: the same file again keeps the row it has). Caller commits.
+
+    The file is stored once by content (hardlinked on the same filesystem when unmodified, else written),
+    with its thumbnail. EXIF rotation is applied here, so stored pixels are upright and width/height
+    are true. Raises NotMedia for anything that isn't a supported image.
     """
     try:
         image = Image.open(io.BytesIO(data))
@@ -84,9 +120,9 @@ def store(conn: sqlite3.Connection, project_id: int, data: bytes, name: str) -> 
         if ext is None:
             raise NotMedia(f"not a supported image ({image.format})")
         # Only a real rotation flag changes the pixels; otherwise the original bytes are kept as they are.
-        upright = image
+        upright, rotated = image, False
         if image.getexif().get(ExifTags.Base.Orientation, 1) != 1:
-            upright = ImageOps.exif_transpose(image)
+            upright, rotated = ImageOps.exif_transpose(image), True
             buffer = io.BytesIO()
             upright.save(buffer, format=image.format, quality=95)
             data = buffer.getvalue()
@@ -97,61 +133,68 @@ def store(conn: sqlite3.Connection, project_id: int, data: bytes, name: str) -> 
         # Existing files are kept, so a missing thumbnail is also recreated here.
         file = path(sha256, ext)
         if not file.exists():
-            write(file, data)
+            if not (source and not rotated and _hardlink(source, file)):
+                write(file, data)
         thumb = path(sha256, "thumb.webp")
         if not thumb.exists():
             write(thumb, _thumbnail(image))
 
-    return _row(conn, project_id, sha256, ext, IMAGE_TYPES[f".{ext}"], width, height, name)
+    return _row(conn, dataset_id, sha256, ext, IMAGE_TYPES[f".{ext}"], width, height, name)
 
 
-def _row(conn: sqlite3.Connection, project_id: int, sha256: str, ext: str, type: str, width: int, height: int,
+def _row(conn: sqlite3.Connection, dataset_id: int, sha256: str, ext: str, type: str, width: int, height: int,
          name: str, video: dict | None = None) -> tuple[int, bool]:
-    """The project's row for a stored file: the one it has, or a new one (`video`: duration,
+    """The dataset's row for a stored file: the one it has, or a new one (`video`: duration,
     frame_count, fps, sample_fps). Its id, and whether it's new."""
-    row = conn.execute("SELECT id FROM media WHERE project_id = ? AND sha256 = ?", (project_id, sha256)).fetchone()
+    row = conn.execute("SELECT id FROM media WHERE dataset_id = ? AND sha256 = ?", (dataset_id, sha256)).fetchone()
     if row:
         return row["id"], False
     video = video or {}
     return conn.execute(
-        """INSERT INTO media (project_id, sha256, ext, type, width, height, name, duration, frame_count, fps, sample_fps)
+        """INSERT INTO media (dataset_id, sha256, ext, type, width, height, name, duration, frame_count, fps, sample_fps)
            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
-        (project_id, sha256, ext, type, width, height, name, video.get("duration"), video.get("frame_count"),
+        (dataset_id, sha256, ext, type, width, height, name, video.get("duration"), video.get("frame_count"),
          video.get("fps"), video.get("sample_fps")),
     ).lastrowid, True
 
 
-def store_file(conn: sqlite3.Connection, project_id: int, file: Path, name: str) -> tuple[int, bool]:
-    """Store an image or a video file in a project under `name`, as store() and store_video() do.
-    Raises NotMedia for anything that isn't one, OSError for a file that can't be read."""
+def store_file(conn: sqlite3.Connection, dataset_id: int, file: Path, name: str) -> tuple[int, bool]:
+    """Store an image or a video file in a dataset under `name`, hardlinking on the same filesystem
+    when possible. Raises NotMedia for anything that isn't one, OSError for an unreadable file."""
     if is_video(file.name):
-        return store_video(conn, project_id, file, name)
-    return store(conn, project_id, file.read_bytes(), name)
+        return store_video(conn, dataset_id, file, name)
+    return store(conn, dataset_id, file.read_bytes(), name, source=file)
 
 
-def store_video(conn: sqlite3.Connection, project_id: int, file: Path, name: str, move: bool = False) -> tuple[int, bool]:
-    """Store a video in a project under the file name it came with: its media id, and whether it's
-    new there (as store()). The original file is copied as it is, hashed as it's copied, a block at
-    a time (a video can be gigabytes, on a NAS), never re-encoded; `move`: a file the app wrote in
-    MEDIA_DIR, hashed and moved into place instead. Its frames' times are kept beside it (frames())
-    and its thumbnail is its first frame. A new row works at SAMPLE_FPS, or the video's own rate if
-    slower. Caller commits. Raises NotMedia for a file OpenCV can't read as a video."""
+def store_video(conn: sqlite3.Connection, dataset_id: int, file: Path, name: str, move: bool = False) -> tuple[int, bool]:
+    """Store a video in a dataset under the file name it came with: its media id, and whether it's
+    new there (as store()). Hardlinks on the same filesystem (0 extra disk space); falls back to
+    streaming copy across volumes. `move`: a temp file already in MEDIA_DIR is moved into place.
+    Caller commits. Raises NotMedia for a file OpenCV can't read as a video."""
     ext = file.suffix.lower().lstrip(".")
     config.MEDIA_DIR.mkdir(parents=True, exist_ok=True)
-    tmp = file if move else config.MEDIA_DIR / f".{secrets.token_hex(8)}.tmp"
     digest = hashlib.sha256()
-    with file.open("rb") as source, (nullcontext() if move else tmp.open("wb")) as copy:
+    with file.open("rb") as source:
         while block := source.read(1 << 20):
             digest.update(block)
-            if copy:
-                copy.write(block)
     sha256 = digest.hexdigest()
     stored = path(sha256, ext)
-    if stored.exists():  # another project has it already
-        tmp.unlink()
-    else:
+    if stored.exists():
+        if move:
+            file.unlink(missing_ok=True)
+    elif move:
         stored.parent.mkdir(parents=True, exist_ok=True)
-        tmp.replace(stored)
+        file.replace(stored)
+    elif not _hardlink(file, stored):
+        tmp = config.MEDIA_DIR / f".{secrets.token_hex(8)}.tmp"
+        try:
+            with file.open("rb") as source, tmp.open("wb") as copy:
+                shutil.copyfileobj(source, copy, length=1 << 20)
+            stored.parent.mkdir(parents=True, exist_ok=True)
+            tmp.replace(stored)
+        except BaseException:
+            tmp.unlink(missing_ok=True)
+            raise
     first, fps = _first_frame(stored)
     times = frames(sha256, ext)
     thumb = path(sha256, "thumb.webp")
@@ -159,7 +202,7 @@ def store_video(conn: sqlite3.Connection, project_id: int, file: Path, name: str
         write(thumb, _thumbnail(pf.to_pil(first)))
     fps = fps or len(times) / (times[-1] / 1000 or 1)  # a file without a rate: its frames over its length
     height, width = first.shape[:2]  # upright: OpenCV applies a rotation flag
-    return _row(conn, project_id, sha256, ext, VIDEO_TYPES[file.suffix.lower()], width, height, name,
+    return _row(conn, dataset_id, sha256, ext, VIDEO_TYPES[file.suffix.lower()], width, height, name,
                 {"duration": times[-1] / 1000 + 1 / fps, "frame_count": len(times), "fps": fps,
                  "sample_fps": min(SAMPLE_FPS, fps)})
 
@@ -241,12 +284,12 @@ def class_counts(annotations: list[dict]) -> dict[str, int]:
 
 
 def listed(conn: sqlite3.Connection, media_ids: list[int]) -> list[dict]:
-    """These images, in the order given (those that exist): media_id, project_id, filename, width,
+    """These images, in the order given (those that exist): media_id, dataset_id, filename, width,
     height, thumbnail and class_counts (how many objects of each class)."""
     rows = {r["id"]: r for r in conn.execute(
-        "SELECT id, project_id, sha256, width, height, name, annotations FROM media WHERE id IN (SELECT value FROM json_each(?))",
+        "SELECT id, dataset_id, sha256, width, height, name, annotations FROM media WHERE id IN (SELECT value FROM json_each(?))",
         (json.dumps(media_ids),))}
-    return [{"media_id": m, "project_id": rows[m]["project_id"], "filename": rows[m]["name"], "width": rows[m]["width"],
+    return [{"media_id": m, "dataset_id": rows[m]["dataset_id"], "filename": rows[m]["name"], "width": rows[m]["width"],
              "height": rows[m]["height"], "thumb_url": thumb_url(rows[m]["sha256"]),
              "class_counts": class_counts(json.loads(rows[m]["annotations"]))}
             for m in media_ids if m in rows]

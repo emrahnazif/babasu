@@ -26,7 +26,7 @@ import pixelflow as pf
 from mozo.workflow import Detections, Image, Workflow, WorkflowError, catalogue, node
 from mozo.workflow.node import Context
 
-from app import config, db, history, jobs, media, projects, settings, vision
+from app import config, datasets, db, history, jobs, media, settings, vision
 
 BUILTIN_DIR = config.BASE_DIR / "workflows"
 KIND = "workflow_run"  # job kind
@@ -259,9 +259,9 @@ def start(conn: sqlite3.Connection, media_ids: list[int], workflow_id: str | Non
     if count is not None and count < len(media_ids):
         media_ids = random.sample(media_ids, count)
     found = [r[0] for r in conn.execute(
-        "SELECT DISTINCT project_id FROM media WHERE id IN (SELECT value FROM json_each(?))", (json.dumps(media_ids),))]
+        "SELECT DISTINCT dataset_id FROM media WHERE id IN (SELECT value FROM json_each(?))", (json.dumps(media_ids),))]
     if classes and prompts is None and len(found) == 1:
-        listed = {c["name"].casefold(): c["prompt"] for c in projects.including(projects.classes(conn, found[0]), classes)}
+        listed = {c["name"].casefold(): c["prompt"] for c in datasets.including(datasets.classes(conn, found[0]), classes)}
         prompts = [listed[c.casefold()] for c in classes]
     params = {"media_ids": media_ids, "workflow": workflow.to_dict(), "workflow_id": workflow_id, "classes": classes or [],
               "prompts": prompts or classes or None, "again": again, "min_score": min_score, "overrides": overrides,
@@ -290,9 +290,9 @@ def save_to_babasu(detections: Detections, run: Context) -> Detections:
 
 
 @node(category="Output")
-def save_image_to_babasu(image: Image, project: int | None = None, label: str = "") -> Image:
-    """Keep this image in babasu as a new image (a drawn, cropped or edited copy): in `project` (its
-    id), or the input image's project when empty, named after the input and `label`.
+def save_image_to_babasu(image: Image, dataset: int | None = None, label: str = "") -> Image:
+    """Keep this image in babasu as a new image (a drawn, cropped or edited copy): in `dataset` (its
+    id), or the input image's dataset when empty, named after the input and `label`.
 
     As save_to_babasu, the node only marks it; the run job stores it. mozo's save_image writes files.
     """
@@ -300,9 +300,9 @@ def save_image_to_babasu(image: Image, project: int | None = None, label: str = 
 
 
 @node(category="Output", ordered=True)
-def save_video_to_babasu(image: Image, project: int | None = None, label: str = "") -> Image:
+def save_video_to_babasu(image: Image, dataset: int | None = None, label: str = "") -> Image:
     """Keep a video's frames in babasu as a new video (drawn or edited copies of them), at the rate
-    the video was read at: in `project` (its id), or the input video's project when empty, named
+    the video was read at: in `dataset` (its id), or the input video's dataset when empty, named
     after the input and `label`. On an image it keeps nothing (save_image_to_babasu keeps one).
 
     As save_to_babasu, the node only marks each frame; the run job writes the video. mozo's
@@ -324,7 +324,7 @@ def _kept(workflow: Workflow) -> list[str]:
             for step in _saves(workflow)]
 
 
-def annotations(detections: Detections, classes: list[str], min_score: float = 0.0) -> list[projects.Annotation]:
+def annotations(detections: Detections, classes: list[str], min_score: float = 0.0) -> list[datasets.Annotation]:
     """Detections as annotations, box and polygon (from the mask, as pixelflow outlines it) with
     the confidence as score; on a video, the frame save_to_babasu marked and the tracker's id as
     track. A detection's class: the class its prompt stood for (`classes`, by its class_id, a
@@ -343,7 +343,7 @@ def annotations(detections: Detections, classes: list[str], min_score: float = 0
             continue
         frame = (d.metadata or {}).get("frame")
         track = None if frame is None or d.tracker_id is None else int(d.tracker_id)
-        found.append(projects.Annotation(class_=name, bbox=bbox, segments=d.segments, score=d.confidence,
+        found.append(datasets.Annotation(class_=name, bbox=bbox, segments=d.segments, score=d.confidence,
                                          frame=frame, track=track))
     return found
 
@@ -388,7 +388,7 @@ def run_job(ctx: jobs.Context, media_ids: list[int], workflow: dict, workflow_id
 
     with closing(db.connect()) as conn:
         todo = set(pending(conn, media_ids, workflow_id, classes)) if classes and not again and workflow_id else set(media_ids)
-        rows = conn.execute("""SELECT id, project_id, sha256, ext, name, sample_fps FROM media
+        rows = conn.execute("""SELECT id, dataset_id, sha256, ext, name, sample_fps FROM media
                                WHERE id IN (SELECT value FROM json_each(?)) ORDER BY id""",
                             (json.dumps(sorted(todo)),)).fetchall()
         videos = [r for r in rows if r["sample_fps"] is not None]
@@ -491,7 +491,7 @@ class _Writing:
     def write(self, outputs: dict) -> None:
         for step in self.steps:
             if step.id not in self.open:
-                file = config.MEDIA_DIR / f".{secrets.token_hex(8)}.mp4"
+                file = media.temp_file("mp4")
                 self.open[step.id] = file, pf.VideoWriter(str(file), fps=self.video["sample_fps"])
             self.open[step.id][1].write(outputs[step.id])
 
@@ -504,7 +504,7 @@ class _Writing:
             file, writer = self.open.pop(step.id)
             writer.close()
             label = step.parameters.get("label") or step.id
-            target = step.parameters.get("project") or self.video["project_id"]
+            target = step.parameters.get("dataset") or self.video["dataset_id"]
             made += media.store_video(conn, target, file, f"{Path(self.video['name']).stem}-{label}.mp4", move=True)[1]
         return made
 
@@ -545,7 +545,7 @@ class _Keeper:
             else:
                 label = step.parameters.get("label") or step.id
                 name = f"{Path(row['name']).stem}-{label}{'' if index is None else f'-{index}'}"
-                target = step.parameters.get("project") or row["project_id"]
+                target = step.parameters.get("dataset") or row["dataset_id"]
                 made = outputs[step.id]  # a list when a node before it made many (one crop per object)
                 many = isinstance(made, list)
                 for n, image in enumerate(made if many else [made], 1):
@@ -559,8 +559,8 @@ class _Keeper:
             return
         current = json.loads(self.conn.execute("SELECT annotations FROM media WHERE id = ?", (row["id"],)).fetchone()[0])
         kept = [a for a in current if not (replace and a.get("score") is not None and a["class"].casefold() in self.replaced)]
-        stored = self.known.setdefault(row["project_id"], projects.stored_classes(self.conn, row["project_id"]))
-        projects.save(self.conn, row["id"], row["project_id"], kept + found, stored)
+        stored = self.known.setdefault(row["dataset_id"], datasets.stored_classes(self.conn, row["dataset_id"]))
+        datasets.save(self.conn, row["id"], row["dataset_id"], kept + found, stored)
 
     def analysed(self, row: sqlite3.Row, workflow_id: str | None) -> None:
         """Mark the image or video looked at for the classes by this workflow."""
