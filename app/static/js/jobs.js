@@ -4,7 +4,7 @@
 // (partials/jobs.html); this file fetches it again and applies the changes.
 //
 // For other parts of the page: a "job-ended" event fires on document when a job ends (detail:
-// the job's data-* values, e.g. projectId), and a "submitted" event (a form, js/background-form.js,
+// the job's data-* values, e.g. datasetId), and a "submitted" event (a form, js/background-form.js,
 // or anything else that started a job, e.g. the click tool's model load) makes the list refresh at
 // once, so the job shows up with its "Started" toast.
 import { toast } from "./toast.js";

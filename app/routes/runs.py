@@ -9,7 +9,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from app import db, runs
 from app.formatting import plural
-from app.projects import ClassName as ProjectClass
+from app.datasets import ClassName as DatasetClass
 from app.routes import IMAGES, READS, Answer, CommaList, Done, Images, Started, started
 
 router = APIRouter(prefix="/api")
@@ -29,7 +29,7 @@ Document = Annotated[dict[str, Any], Body(description=(
 
 class ModelUse(Answer):
     node: str = Field(description="The node that uses it.")
-    family: str = Field(description="The model family (GET /api/vision/models).")
+    family: str = Field(description="The model family (GET /api/models).")
     variant: str = Field(description="Which of the family's models.")
     license: str = Field(description="Its licence.")
     size: int = Field(description="Bytes still to download (0 once downloaded).")
@@ -156,9 +156,9 @@ class Annotate(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
     images: Images = Field(description=IMAGES)
-    classes: list[ProjectClass] | None = Field(None, description="What to find, by class name, e.g. [\"car\", "
-                                               "\"person\"]: each looked for by its prompt in the image's project "
-                                               "(its name for a class the project hasn't had, which becomes one).")
+    classes: list[DatasetClass] | None = Field(None, description="What to find, by class name, e.g. [\"car\", "
+                                               "\"person\"]: each looked for by its prompt in the image's dataset "
+                                               "(its name for a class the dataset hasn't had, which becomes one).")
     workflow_id: str | None = Field(None, description="The workflow, an id from GET /api/workflows; empty: the default "
                                     "one, which finds and outlines what the classes name; or give `workflow`.")
     workflow: dict[str, Any] | None = Field(None, description="Instead of workflow_id: a workflow not saved yet (its "

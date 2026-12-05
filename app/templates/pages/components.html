@@ -26,7 +26,7 @@
   {% for x in photos %}{% set ns.thumbs = ns.thumbs + [{"src": x.src | replace(".jpg", ".thumb.webp"), "caption": x.caption}] %}{% endfor %}
   {% set thumbs = ns.thumbs %}
   {% set drop = "Drop images or folders here, or click to choose images" %}
-  {# A project's images, as its image tiles show them; the first four are also the thumbnails, as Try results shows them. #}
+  {# A dataset's images, as its image tiles show them; the first four are also the thumbnails, as Try results shows them. #}
   {% set tiles = [
     {"src": "/media/ff/ffe0f0cec3b2e27aab1967229cdf0a0d7751dcdd5800322f0b8ac0dffb3b8a8d.thumb.webp", "width": 640, "height": 426, "href": "/images/31", "caption": "000000000139.jpg", "annotations": [{"class": "person", "segments": [[414, 215], [420, 217], [428, 213], [427, 219], [438, 221], [439, 231], [447, 233], [446, 283], [447, 292], [451, 294], [464, 294], [459, 255], [459, 237], [462, 231], [462, 220], [457, 188], [446, 172], [443, 160], [438, 157], [430, 158], [427, 162], [428, 176], [432, 179], [430, 200], [423, 211]]}, {"class": "person", "segments": [[385, 175], [385, 207], [397, 207], [400, 203], [400, 194], [396, 191], [400, 185], [400, 178], [396, 172], [389, 172]]}], "badge": {"text": "Labelled", "icon": "check-circle"}},
     {"src": "/media/f3/f3a2974ce3686332609124c70e3e6a2e3aca43fccf1cd1bd7c5c03820977f57d.thumb.webp", "width": 586, "height": 640, "href": "/images/32", "caption": "000000000285.jpg"},
@@ -43,7 +43,7 @@
   ] %}
   {% for t in tiles[:4] %}{% set ns.found = ns.found + [{"src": t.src, "width": t.width, "height": t.height, "annotations": t.annotations or [], "caption": (t.annotations or []) | length | plural("object") ~ " · " ~ t.caption}] %}{% endfor %}
   {% set found = ns.found %}
-  {# A project's classes, for drawing its annotations. #}
+  {# A dataset's classes, for drawing its annotations. #}
   {% set classes = [{"name": "person", "color": "#c82e2d"}, {"name": "animal", "color": "#2563eb"}, {"name": "car", "color": "#16a34a"}, {"name": "van", "color": "#d97706"}, {"name": "zebra", "color": "#9333ea"}, {"name": "cat", "color": "#0891b2"}] %}
 
   {{ ui.heading("Components", "A title, a description under it, an image gallery with as many columns as it's given, a table, parts side by side, a card holding any of them (its title, description and footer each optional), and a divider between parts. Then blocks after shadcn/ui, made of the same parts plus stats, items, progress bars and charts. Then the parts of the app's own pages: cards with a cover, image tiles, a filter bar, thumbnails, drop zones, a form, dialogs, badges, empty states, History as a table and a link list.") }}
@@ -98,8 +98,8 @@
   {{ ui.divider() }}
 
   {% call ui.section("Card, every part") %}
-    {{ ui.card("Person merged", "Six of the project's images, and the classes found most.",
-               footer=[ui.text("5,084 images", muted=true), ui.button("Open project", href="/projects/14", variant="secondary")], children=[
+    {{ ui.card("Person merged", "Six of the dataset's images, and the classes found most.",
+               footer=[ui.text("5,084 images", muted=true), ui.button("Open dataset", href="/datasets/14", variant="secondary")], children=[
       ui.gallery(photos[:6], columns=3),
       ui.divider(),
       ui.columns(2, children=[
@@ -119,7 +119,7 @@
       ui.columns(children=[
         ui.table(columns=["Image", "Size", {"label": "Objects", "number": true}],
                  rows=[["000000000139.jpg", "640×426", 2], ["000000000285.jpg", "586×640", 0], ["000000000632.jpg", "640×483", 0]]),
-        ui.button("Open project", href="/projects/14"),
+        ui.button("Open dataset", href="/datasets/14"),
       ]),
     ]) }}
   {% endcall %}
@@ -191,18 +191,18 @@
 
   {{ ui.divider() }}
 
-  {% call ui.section("Cards with a cover, as on Projects") %}
+  {% call ui.section("Cards with a cover, as on Datasets") %}
     {% call ui.grid(wide=true) %}
-      {{ ui.card("person merged", action=ui.time("2026-11-15T00:34:06Z"), href="/projects/14",
+      {{ ui.card("person merged", action=ui.time("2026-11-15T00:34:06Z"), href="/datasets/14",
               cover=thumbs[:4] | map(attribute="src") | list,
-              children=[ui.text("All images of testo, personsg and test (projects with a person class)", muted=true), ui.text("Segmentation · 5,084 images · 6 classes · 1% labelled", muted=true)]) }}
-      {{ ui.card("pa", action=ui.time("2026-11-14T10:40:11Z"), href="/projects/6",
+              children=[ui.text("All images of testo, personsg and test (datasets with a person class)", muted=true), ui.text("Segmentation · 5,084 images · 6 classes · 1% labelled", muted=true)]) }}
+      {{ ui.card("pa", action=ui.time("2026-11-14T10:40:11Z"), href="/datasets/6",
               cover=["/media/9d/9dfa1a3a05a422547bbe857cc0c6deddf1dabd39e95f1e66c2e9c5df78fbd15f.thumb.webp", "/media/e5/e5f3e3fcbf9b7cf202d72ba4b7d8ad5bf079a9a479135a59ca6e220a3b10d7e9.thumb.webp", "/media/c8/c8f45b85c57c74402382b928ee700f9714e2146f304d5ddf59f4552f321e6223.thumb.webp", "/media/0e/0e8ef55b7d83d64f874bad17b8e6fe1ac6e12f0a1acd8c2df180077b46c7a4a2.thumb.webp"],
               children=[ui.text("Object detection · 39 images · 1 class · 3% labelled", muted=true)]) }}
-      {{ ui.card("personsg", action=ui.time("2026-11-13T23:19:35Z"), href="/projects/9",
+      {{ ui.card("personsg", action=ui.time("2026-11-13T23:19:35Z"), href="/datasets/9",
               cover=["/media/01/016c0d06fa81cdd90a9516c582b0627fc091ca00030db77a903f3db2b310e2ca.thumb.webp", "/media/a0/a0e9476784e5398887642f7c603fa755b7aa19c0b03b195047448c75a926eb7a.thumb.webp", "/media/42/420baef9b67e572036be48387c31d7223e618a74b79de5ecc2ac154ad1aa3b0a.thumb.webp", "/media/14/148d8ada1a044214d3346bab5128dea8a32509994efdd20dd73c442305545693.thumb.webp"],
               children=[ui.text("Segmentation · 24 images · 4 classes · 79% labelled", muted=true)]) }}
-      {{ ui.card("street signs", action=ui.time("2026-11-15T16:00:00Z"), href="/projects/new",
+      {{ ui.card("street signs", action=ui.time("2026-11-15T16:00:00Z"), href="/datasets/new",
               cover="No images yet",
               children=[ui.text("Object detection · 0 images · 3 classes", muted=true)]) }}
     {% endcall %}
@@ -210,7 +210,7 @@
 
   {{ ui.divider() }}
 
-  {% call ui.section("A project's images: filter bar, image tiles, pages") %}
+  {% call ui.section("A dataset's images: filter bar, image tiles, pages") %}
     {% call ui.actions(variant="start") %}
       <button class="button secondary" type="button" popovertarget="demo-show">All images <span class="muted">5,084</span>{{ icon("chevron-up-down") }}</button>
       {{ ui.menu("demo-show", [{"label": "All images", "href": "#", "note": 5084, "current": true},
@@ -271,8 +271,8 @@
 
   {{ ui.divider() }}
 
-  {% call ui.section("A form, as for a new project") %}
-    {% call ui.form(error="A project named “person merged” already exists.") %}
+  {% call ui.section("A form, as for a new dataset") %}
+    {% call ui.form(error="A dataset named “person merged” already exists.") %}
       {{ ui.fields([
         ui.input("name", "Name", value="street signs", maxlength=200),
         ui.textarea("description", "Description", maxlength=2000),
@@ -319,15 +319,15 @@
   {{ ui.divider() }}
 
   {% call ui.section("Dialogs: one that asks before deleting, one with a form") %}
-    {{ ui.actions([ui.button("Delete project…", variant="destructive", popover="demo-delete"),
+    {{ ui.actions([ui.button("Delete dataset…", variant="destructive", popover="demo-delete"),
                 ui.button("Add images", variant="secondary", icon="plus", popover="demo-add")], variant="start") }}
     {{ ui.dialog("demo-delete", "Delete person merged?", actions=ui.button("Delete", variant="destructive", close="demo-delete"), alert=true, children=[
       ui.text("This removes:"),
       ui.list(["5,084 images and 296 annotations", "its runs (auto-annotate, Try and workflow runs on its images) and their results",
-               "the image files no other project or run uses, from the workspace"]),
+               "the image files no other dataset or run uses, from the workspace"]),
       ui.text("History can undo it for 30 days.", muted=true),
     ]) }}
-    {{ ui.dialog("demo-add", "Add images", description=media_formats ~ " images. A folder brings its subfolders too. Images already in the project are skipped.",
+    {{ ui.dialog("demo-add", "Add images", description=media_formats ~ " images. A folder brings its subfolders too. Images already in the dataset are skipped.",
                  actions=ui.button("Import", close="demo-add"), children=ui.fields([
       ui.dropzone("demo-add-drop", "paths", drop, accept=media_suffixes, preview="/files/preview"),
       ui.input("paths", "Or enter a path", placeholder="/Volumes/NAS/datasets/coco/val2017"),
@@ -348,7 +348,7 @@
     {{ ui.columns(children=[
       ui.card(children=ui.empty("No images yet", "Add images to start annotating: drop files or folders, or enter a path.", icon="photo",
                                 action=ui.button("Add images", icon="plus", popover="demo-add"))),
-      ui.empty("No projects yet", "Drop images to start one.", icon="photo"),
+      ui.empty("No datasets yet", "Drop images to start one.", icon="photo"),
     ]) }}
   {% endcall %}
 
@@ -356,12 +356,12 @@
 
   {% call ui.section("Activity, as on History: a table, what changed under each line") %}
     {{ ui.table(columns=["When", "What", ""], rows=[
-      [ui.time("2026-11-15T02:18:07Z"), ui.text("Agent: go", note="4 images in a project changed"), ui.button("Undo", variant="secondary")],
-      [ui.time("2026-11-15T00:34:06Z"), ui.text("PUT /api/projects/14/images/109/annotations", note="image in a project changed, project “person merged” changed"),
+      [ui.time("2026-11-15T02:18:07Z"), ui.text("Agent: go", note="4 images in a dataset changed"), ui.button("Undo", variant="secondary")],
+      [ui.time("2026-11-15T00:34:06Z"), ui.text("PUT /api/datasets/14/images/109/annotations", note="image in a dataset changed, dataset “person merged” changed"),
        ui.text("Changed since", muted=true)],
-      [ui.time("2026-11-15T00:33:58Z"), ui.text("PUT /api/projects/14/images/109/annotations", note="image in a project changed, project “person merged” changed"),
+      [ui.time("2026-11-15T00:33:58Z"), ui.text("PUT /api/datasets/14/images/109/annotations", note="image in a dataset changed, dataset “person merged” changed"),
        ui.badge("Undone")],
-      [ui.time("2026-11-15T00:33:56Z"), ui.text("Undo: PUT /api/projects/14/images/109/annotations", note="image in a project changed"),
+      [ui.time("2026-11-15T00:33:56Z"), ui.text("Undo: PUT /api/datasets/14/images/109/annotations", note="image in a dataset changed"),
        ui.button("Redo", variant="secondary")],
     ]) }}
   {% endcall %}

@@ -94,7 +94,7 @@
 
 {# A part of the page reloaded from the server when something happens elsewhere
    (js/refresh-region.js): `on`, the events that reload it, e.g. "job-ended"; `when`, only when the
-   event's detail matches, e.g. "projectId=3". Its `id` finds it in the fresh page. #}
+   event's detail matches, e.g. "datasetId=3". Its `id` finds it in the fresh page. #}
 {% macro region(id, on, when=none, children=none) -%}
   <div{{ {"id": id, "data-refresh-on": on, "data-refresh-if": when} | xmlattr }}>
     {{ caller() if caller else render(children) }}
@@ -258,7 +258,7 @@
 {# Images in `columns` columns (4 if not given; fewer when one would be narrower than `min`), each a
    square the image covers, with its caption under it. An image: {"src", "caption"}; with
    "annotations" (and "width" and "height", the image's size they're measured in), they're drawn
-   on it, each in its class's colour (`classes`: [{"name", "color"}], as a project has them);
+   on it, each in its class's colour (`classes`: [{"name", "color"}], as a dataset has them);
    "mark": see _mark. #}
 {% macro gallery(images, columns=none, min=none, classes=none) -%}
   <div class="gallery"{{ _grid(columns, min) }}>
@@ -409,8 +409,8 @@
    to `action` (this page's address if not given). `error`: why the last try didn't go through, at
    its top. `background`: sent without leaving the page (e.g. to start a job), a failure said in a
    toast (js/background-form.js). #}
-{% macro form(action=none, method="post", error=none, background=false, children=none) -%}
-  <form{{ {"method": method, "action": action} | xmlattr }}{% if background %} data-background-form{% endif %}>
+{% macro form(action=none, method="post", error=none, background=false, multipart=false, children=none) -%}
+  <form{{ {"method": method, "action": action, "enctype": "multipart/form-data" if multipart else none} | xmlattr }}{% if background %} data-background-form{% endif %}>
     {%- if error %}
     <p class="error">{{ error }}</p>
     {%- endif %}
@@ -510,7 +510,7 @@
    paths posted to it; images: /files/preview), with a Clear button. `accept`: the file types
    (".jpg,.png"); `large`: a big target, when dropping is the page's main action. `id`: unique on
    the page (the desktop window delivers the paths to it). #}
-{% macro dropzone(id, name, text="Drop files or folders here, or click to choose files", accept=none, large=false, form=none, preview=none, action=none) -%}
+{% macro dropzone(id, name, text="Drop files or folders here, or click to choose files", accept=none, large=false, form=none, preview=none, action=none, actions=none) -%}
   <div class="dropzone{% if large %} large{% endif %}" id="{{ id }}" data-drop-paths data-name="{{ name }}"
     {{- {"data-accept": accept, "data-form": form, "data-preview": preview} | xmlattr }}>
     <button type="button">{{ text }}</button>
@@ -520,6 +520,9 @@
       {%- if action %}
       <button class="button" type="submit" formmethod="post"{{ {"formaction": action[1], "form": form} | xmlattr }}>{{ action[0] }}</button>
       {%- endif %}
+      {%- for act in actions or [] %}
+      <button class="button{% if act.variant %} {{ act.variant }}{% endif %}" type="submit" formmethod="post"{{ {"formaction": act.action, "form": form, "name": act.name, "value": act.value} | xmlattr }}>{{ act.label }}</button>
+      {%- endfor %}
     </div>
   </div>
 {%- endmacro %}

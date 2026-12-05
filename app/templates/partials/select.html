@@ -8,7 +8,7 @@
      compact  no box, small text (e.g. the chat's agent picker)
      class    more classes for the wrapper (e.g. a component's own)
    {% from "partials/select.html" import select %}
-   {{ select("task-select", "task", [("detection", "Object detection"), ...], project.task) }} #}
+   {{ select("task-select", "task", [("detection", "Object detection"), ...], dataset.task) }} #}
 {% macro select(id, name, options, value, label=none, compact=false, class="") %}
   {% set chosen = options | selectattr("0", "equalto", value) | first | default(options | first) %}
   <span class="select{% if compact %} select--compact{% endif %}{% if class %} {{ class }}{% endif %}">

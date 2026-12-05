@@ -1,18 +1,18 @@
 {% extends "base.html" %}
 {% import "components.html" as ui %}
-{% from "projects/macros.html" import downloads, image_tiles %}
+{% from "datasets/macros.html" import downloads, image_tiles %}
 {% import "partials/filter-bar.html" as fb %}
-{% set crumbs = [(project.name, None)] %}
-{% block about %}Project {{ project.name }} (id {{ project.id }}{{ ", " ~ project.task if project.task }}): {{ project.image_count | plural("image") }}, {{ project.labelled_count | number }} labelled.
-  Classes: {% for c in project.classes %}{{ c.name }} {{ c.annotation_count | plural("object") }}{{ ", " if not loop.last }}{% else %}none{% endfor %}.
-  {% if error %}Its filter is refused: {{ error }}{% elif project.filter %}Filtered by {{ project.filter }}: {{ project.match_count | plural("image") }} match.{% endif %}
-  {% if project.pages > 1 %}Page {{ project.page }} of {{ project.pages }}.{% endif %}{% endblock %}
-{% set params = {"where": project.filter} %}  {# these links keep the filter #}
+{% set crumbs = [(dataset.name, None)] %}
+{% block about %}Dataset {{ dataset.name }} (id {{ dataset.id }}{{ ", " ~ dataset.task if dataset.task }}): {{ dataset.image_count | plural("image") }}, {{ dataset.labelled_count | number }} labelled.
+  Classes: {% for c in dataset.classes %}{{ c.name }} {{ c.annotation_count | plural("object") }}{{ ", " if not loop.last }}{% else %}none{% endfor %}.
+  {% if error %}Its filter is refused: {{ error }}{% elif dataset.filter %}Filtered by {{ dataset.filter }}: {{ dataset.match_count | plural("image") }} match.{% endif %}
+  {% if dataset.pages > 1 %}Page {{ dataset.page }} of {{ dataset.pages }}.{% endif %}{% endblock %}
+{% set params = {"where": dataset.filter} %}  {# these links keep the filter #}
 
 {# Where images come from: files and folders dropped or chosen, or a typed path (local disk or NAS).
-   Used by the Add images dialog and by an empty project's page. #}
+   Used by the Add images dialog and by an empty dataset's page. #}
 {% macro import_fields(id, large=false) %}
-  {{ ui.text(media_formats ~ ". A folder brings its subfolders too. Files already in the project are skipped.", muted=true) }}
+  {{ ui.text(media_formats ~ ". A folder brings its subfolders too. Files already in the dataset are skipped.", muted=true) }}
   {{ ui.fields([
     ui.dropzone(id ~ "-drop", "paths", "Drop images, videos or folders here, or click to choose them", accept=media_suffixes, large=large,
                 preview="/files/preview"),
@@ -20,48 +20,53 @@
   ]) }}
 {% endmacro %}
 
-{# The main bar: the project's own actions. #}
+{# The main bar: the dataset's or batch's own actions. #}
 {% block actions %}
+  {% if dataset.kind == "batch" %}
+    <form method="post" action="/datasets/{{ dataset.id }}/to-dataset" style="display: contents">
+      <button class="topbar__button" type="submit" title="Copy this batch's media into a curated dataset (zero file copy)">Send to Dataset</button>
+    </form>
+  {% endif %}
   <button class="icon-button" type="button" popovertarget="add-images" aria-label="Add images" title="Add images">{{ icon("plus") }}</button>
-  {% if project.image_count %}
+  {% if dataset.image_count %}
     <button class="icon-button" type="button" popovertarget="auto-annotate" aria-label="Auto-annotate" title="Auto-annotate">{{ icon("sparkles") }}</button>
   {% endif %}
-  <a class="icon-button" href="/projects/{{ project.id }}/edit" aria-label="Edit project" title="Edit project">{{ icon("pencil-square") }}</a>
+  <a class="icon-button" href="/datasets/{{ dataset.id }}/edit" aria-label="Edit dataset" title="Edit dataset">{{ icon("pencil-square") }}</a>
 {% endblock %}
 
-{# The filter bar (partials/filter-bar.html); the counts refresh when an import into the project ends. #}
+{# The filter bar (partials/filter-bar.html); the counts refresh when an import into the dataset ends. #}
 {% block toolbar %}
   <div class="topbar__left topbar__left--wrap">
-    {{ fb.controls(filter, project.classes, project, error, refresh="projectId=" ~ project.id) }}
+    {{ fb.controls(filter, dataset.classes, dataset, error, refresh="datasetId=" ~ dataset.id) }}
   </div>
-  {{ fb.summary(filter, project, error) }}
+  {{ fb.summary(filter, dataset, error) }}
 {% endblock %}
 
 {% block content %}
-  {% call ui.region("project-images", on="job-ended", when="projectId=" ~ project.id) %}
-  {% if project.images %}
-    {{ image_tiles(project.images, project.classes, query=query(params), badges=true) }}
-    {% if project.pages > 1 %}
-      {{ ui.pagination(project.page, project.pages, note=project.match_count | plural("image"),
-                       previous=query(params, page=project.page - 1) if project.page > 1,
-                       next=query(params, page=project.page + 1) if project.page < project.pages) }}
+  {% call ui.region("dataset-images", on="submitted job-ended", when="datasetId=" ~ dataset.id) %}
+  {% if dataset.images %}
+    {{ image_tiles(dataset.images, dataset.classes, query=query(params), badges=true) }}
+    {% if dataset.pages > 1 %}
+      {{ ui.pagination(dataset.page, dataset.pages, note=dataset.match_count | plural("image"),
+                       previous=query(params, page=dataset.page - 1) if dataset.page > 1,
+                       next=query(params, page=dataset.page + 1) if dataset.page < dataset.pages) }}
     {% endif %}
-  {% elif project.image_count %}
+  {% elif dataset.image_count %}
     {{ ui.text(["No images match.", ui.link("Show all images", query({}))], muted=true) }}
-  {% elif project.importing %}
+  {% elif dataset.importing %}
     {# Made from files dropped on Home, or images being added: they show when the import ends. #}
     {{ ui.empty("Importing images…", "They show here when the import is done. Jobs has its progress.", busy=true) }}
   {% else %}
-    {# An empty project's first step is adding images, so the page itself is the way in. #}
-    {% call ui.form("/projects/" ~ project.id ~ "/import", background=true) %}
+    {# An empty dataset's first step is adding images, so the page itself is the way in. #}
+    <form method="post" action="/datasets/{{ dataset.id }}/import" enctype="multipart/form-data" data-background-form data-dataset-id="{{ dataset.id }}">
       {{ import_fields("first-images", large=true) }}
       {{ ui.actions(ui.button("Import", submit=true)) }}
-    {% endcall %}
+    </form>
   {% endif %}
   {% endcall %}
 
   <div id="add-images" class="dialog" popover aria-labelledby="add-images-title">
-    <form method="post" action="/projects/{{ project.id }}/import" data-background-form>
+    <form method="post" action="/datasets/{{ dataset.id }}/import" enctype="multipart/form-data" data-background-form data-dataset-id="{{ dataset.id }}">
       <h2 id="add-images-title">Add images</h2>
       {{ import_fields("add-images") }}
       <div class="actions">
@@ -71,37 +76,37 @@
     </form>
   </div>
 
-  {{ fb.panels("/projects/" ~ project.id, filter, project.classes) }}
+  {{ fb.panels("/datasets/" ~ dataset.id, filter, dataset.classes) }}
 
   {# Auto-annotate the images the page shows (its filter): each class found from its prompt by the
-     project's annotator, objects added next to the ones there. Refreshed when a job ends, for the
+     dataset's annotator, objects added next to the ones there. Refreshed when a job ends, for the
      counts of images still to do. #}
-  {% if project.image_count %}
+  {% if dataset.image_count %}
   <div id="auto-annotate" class="dialog" popover aria-labelledby="auto-annotate-title">
-    <form id="auto-annotate-form" method="post" action="/projects/{{ project.id }}/annotate" data-background-form="keep"
-          data-project-id="{{ project.id }}">
+    <form id="auto-annotate-form" method="post" action="/datasets/{{ dataset.id }}/annotate" data-background-form="keep"
+          data-dataset-id="{{ dataset.id }}">
       <h2 id="auto-annotate-title">Auto-annotate</h2>
       <input type="hidden" name="where" value="{{ where }}">
       {% if auto.annotator %}
         <p class="muted">
           {{ annotators[auto.annotator] }} finds each ticked class (and what you type) from its prompt in the
-          {{ auto.images | plural("image") }} {% if filter.text() %}matching the filter{% else %}of the project{% endif %}.
+          {{ auto.images | plural("image") }} {% if filter.text() %}matching the filter{% else %}of the dataset{% endif %}.
           New objects go next to the ones there; an image is done once per class.
         </p>
       {% else %}
-        <p class="muted">No model knows these keypoints: choose an auto-annotator in the project's settings.</p>
+        <p class="muted">No model knows these keypoints: choose an auto-annotator in the dataset's settings.</p>
       {% endif %}
-      {% if project.classes %}
+      {% if dataset.classes %}
       <table>
         <thead><tr><th>Class</th><th>Prompt</th><th>Images to do</th></tr></thead>
         <tbody>
-          {% for class in project.classes %}
+          {% for class in dataset.classes %}
             <tr>
               <td><label><input type="checkbox" name="use" value="{{ class.name }}" {% if auto.pending[class.name] %}checked{% endif %}>
                 <span class="badge" style="--badge-color: {{ class.color }}">{{ class.name }}</span></label></td>
               <td><input type="hidden" name="class_name" value="{{ class.name }}">
                 <input name="prompt" value="{{ class.prompt }}" placeholder="{{ class.name }}" maxlength="500" aria-label="Prompt for {{ class.name }}"></td>
-              <td id="pending-{{ loop.index }}" data-refresh-on="job-ended" data-refresh-if="projectId={{ project.id }}">{{ auto.pending[class.name] }}</td>
+              <td id="pending-{{ loop.index }}" data-refresh-on="job-ended" data-refresh-if="datasetId={{ dataset.id }}">{{ auto.pending[class.name] }}</td>
             </tr>
           {% endfor %}
         </tbody>
@@ -109,8 +114,8 @@
       {% endif %}
       <div class="fields">
         <label class="field">
-          {{ "Also find" if project.classes else "What to find" }} <span class="muted">new classes, comma-separated, e.g. horse, car</span>
-          <input name="find" maxlength="1000" autocomplete="off"{% if not project.classes %} required{% endif %}>
+          {{ "Also find" if dataset.classes else "What to find" }} <span class="muted">new classes, comma-separated, e.g. horse, car</span>
+          <input name="find" maxlength="1000" autocomplete="off"{% if not dataset.classes %} required{% endif %}>
         </label>
         <label class="field">
           Minimum score <span class="muted">0 keeps everything the auto-annotator finds</span>
@@ -123,7 +128,7 @@
       {% endif %}
       {# The latest Try: the ticked classes' prompts, as typed, on a few of the images, with what it
          found (kept, as any run's). Refreshed when it starts (the form is sent) and when it ends. #}
-      <div id="try-results" data-refresh-on="submitted job-ended" data-refresh-if="projectId={{ project.id }}">
+      <div id="try-results" data-refresh-on="submitted job-ended" data-refresh-if="datasetId={{ dataset.id }}">
         {% if tried and tried.status in ("queued", "running") %}
           <p class="muted">Trying on a few images…</p>
         {% elif tried and tried.status == "failed" %}

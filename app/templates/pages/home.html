@@ -1,23 +1,28 @@
 {% extends "base.html" %}
 {% import "components.html" as ui %}
 
-{# Where the app opens: drop images, then Continue (a project made from them, opened) or ask about
-   them (they go with the chat's next message, which makes the project: the chat's form, wherever
-   the chat is); the buttons start a question in its field, to finish and send. The first find
-   downloads its models: said here, before anyone asks. #}
+{# Landing page: drop images or videos to either run them in Studio (as a batch) or open them as a
+   curated Dataset. Works identically in a desktop window and a standard browser. #}
 
 {% block content %}
   {% call ui.center() %}
-    {{ ui.heading("What's in your images?", "Drop them here and ask: find, count or describe what's in them. "
-                  ~ "Everything runs on this computer, and your images never leave it.") }}
-    {{ ui.dropzone("attach", "paths", "Drop images or videos here, or click to choose them", accept=media_suffixes, large=true,
-                   form="chat-form", preview="/files/preview", action=("Continue", "/projects/from-files")) }}
-    {{ ui.actions([ui.button("Find all…", variant="secondary", fill=("chat-input", "Find all ")),
-                   ui.button("Count…", variant="secondary", fill=("chat-input", "Count the ")),
-                   ui.button("What's in these?", variant="secondary", fill=("chat-input", "What's in these images?"))],
-                  variant="start") }}
+    {{ ui.heading("Local computer vision, start to finish",
+                  "Drop images, videos, or a folder to run in Studio or open as a Dataset. Everything runs on your machine.") }}
+    <form id="home-drop-form" method="post" action="/datasets/from-files" enctype="multipart/form-data">
+      {{ ui.dropzone("home-drop", "paths", "Drop images, videos, or folders here, or click to choose files",
+                     accept=media_suffixes, large=true, preview="/files/preview",
+                     actions=[
+                       {"label": "Run in Studio", "action": "/datasets/from-files", "name": "kind", "value": "batch", "variant": "secondary"},
+                       {"label": "Open as Dataset", "action": "/datasets/from-files", "name": "kind", "value": "dataset"},
+                     ]) }}
+    </form>
+    {{ ui.actions([
+      ui.button("Studio", href="/studio", variant="secondary", icon="play"),
+      ui.button("Datasets", href="/datasets", variant="secondary", icon="photo"),
+      ui.button("Models", href="/models", variant="secondary", icon="cube"),
+    ], variant="start") }}
     {% if to_download %}
-      {{ ui.text("Finding things uses " ~ finder ~ ": the first time, it downloads " ~ to_download | sum(attribute="size") | filesize ~ ".", muted=true) }}
+      {{ ui.text("Default auto-annotator uses " ~ finder ~ ": first run downloads " ~ to_download | sum(attribute="size") | filesize ~ ".", muted=true) }}
     {% endif %}
   {% endcall %}
 {% endblock %}

@@ -1,6 +1,6 @@
 import pytest
 
-from app import db, history, imports, jobs, projects
+from app import db, history, imports, jobs, datasets
 
 
 @pytest.fixture
@@ -22,18 +22,34 @@ def test_a_folder_gives_its_images_named_inside_it_without_hidden_files(folder):
 
 def test_importing_again_adds_only_what_is_new(conn, workers, finished, folder):
     paths = [str(folder), str(folder / "notes.txt")]
-    project_id, job_id = imports.into_new_project(conn, paths)
+    dataset_id, job_id = imports.into_new_dataset(conn, paths)
     assert finished(job_id)["result"] == {"added": 2, "already_there": 0, "skipped": 1}
 
-    finished(jobs.start(conn, imports.KIND, {"paths": paths, "project_id": project_id}, project_id))
-    assert projects.image_count(conn, project_id) == 2
+    finished(jobs.start(conn, imports.KIND, {"paths": paths, "dataset_id": dataset_id}, dataset_id))
+    assert datasets.image_count(conn, dataset_id) == 2
 
 
 def test_undo_takes_back_everything_an_import_added(conn, workers, finished, folder):
     """A job is one action in the history, however many transactions it commits."""
     with db.action("request", "make"):
-        project_id, job_id = imports.into_new_project(conn, [str(folder)])
+        dataset_id, job_id = imports.into_new_dataset(conn, [str(folder)])
     finished(job_id)
 
     history.undo(conn, history.latest(conn))
-    assert projects.image_count(conn, project_id) == 0
+    assert datasets.image_count(conn, dataset_id) == 0
+
+
+def test_local_import_hardlinks_on_same_filesystem(conn, tmp_path, image):
+    """Importing a local file on the same filesystem hardlinks it instead of duplicating bytes."""
+    import os
+    from app import media
+
+    src = tmp_path / "photo.png"
+    src.write_bytes(image(42))
+    with conn:
+        dataset_id = datasets.create(conn, "Local")
+        media_id, is_new = media.store_file(conn, dataset_id, src, "photo.png")
+    assert is_new
+    sha, ext = conn.execute("SELECT sha256, ext FROM media WHERE id = ?", (media_id,)).fetchone()
+    stored = media.path(sha, ext)
+    assert os.stat(src).st_ino == os.stat(stored).st_ino

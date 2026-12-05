@@ -1,11 +1,42 @@
-{# Studio: the workflows to use, each a link to its Studio page (not built yet: the links are
-   placeholders). #}
+{# Studio: runnable workflows/apps and recent batches. Workflows live here (Edit opens the
+   builder); batches stay separate from curated Datasets until sent with 1 click. #}
 {% extends "base.html" %}
 {% import "components.html" as ui %}
+
+{% block actions %}
+  {{ ui.button("New workflow", href="/studio/workflows/new", variant="icon", icon="plus") }}
+{% endblock %}
+
 {% block content %}
-  {% set links = namespace(items=[]) %}
-  {% for w in workflows if not w.error %}
-    {% set links.items = links.items + [ui.item(w.name, w.description, icon="play", href="#")] %}
-  {% endfor %}
-  {{ ui.stack(links.items) }}
+  {% call ui.section("Apps & workflows") %}
+    {% set table = namespace(rows=[]) %}
+    {% for w in workflows %}
+      {% set models %}{% for m in w.models or [] %}{{ m.family }} {{ m.variant }}{% if m.size %} ({{ m.size | filesize }} to download){% endif %}{% if not loop.last %}, {% endif %}{% endfor %}{% endset %}
+      {% set delete = "delete-" ~ w.id %}
+      {% set table.rows = table.rows + [[
+        [ui.text([w.name, ui.badge("Built in") if w.builtin], note=w.description),
+         ui.text("Doesn't load: " ~ w.error, error=true) if w.error],
+        ui.text(models, muted=true) if models,
+        [[ui.button("Delete", variant="secondary", popover=delete),
+          ui.dialog(delete, "Delete " ~ w.name ~ "?", form="/studio/workflows/" ~ w.id ~ "/delete", alert=true,
+                    description="Batches and datasets keep what runs found. History can undo this for 30 days.",
+                    actions=ui.button("Delete", variant="destructive", submit=true))] if not w.builtin,
+         ui.button("Edit", href="/studio/workflows/" ~ w.id ~ "/edit", variant="secondary")],
+      ]] %}
+    {% endfor %}
+    {{ ui.table(columns=["Workflow", "Models", ""], rows=table.rows) }}
+  {% endcall %}
+
+  {% if batches %}
+    {% call ui.section("Recent batches") %}
+      {% call ui.grid(wide=true) %}
+        {% for batch in batches %}
+          {% call ui.card(batch.name, batch.description, action=ui.time(batch.updated_at),
+                          cover=batch.covers or "No images yet", href="/datasets/" ~ batch.id) %}
+            {{ ui.text([batch.image_count | plural("image"), batch.class_count | plural("class")] | select | join(" · "), muted=true) }}
+          {% endcall %}
+        {% endfor %}
+      {% endcall %}
+    {% endcall %}
+  {% endif %}
 {% endblock %}

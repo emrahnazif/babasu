@@ -6,7 +6,7 @@
 {# Images as tiles (ui.tiles), each with its objects drawn and a link to its page.
    `query`: added to each link (the filter it was found with, stepping through it on the image's
    page); `badges`: a mark on the labelled ones. An image's `caption` is what's under it, its file
-   name if it has none. A video is its first frame, with that frame's objects, marked with a play sign and its length. The project page shows them, the data lake, and the chat (the images a step
+   name if it has none. A video is its first frame, with that frame's objects, marked with a play sign and its length. The dataset page shows them, the data lake, and the chat (the images a step
    of the agent found). #}
 {% macro image_tiles(images, classes, query="", badges=false) -%}
   {%- set tiles = namespace(list=[]) %}

@@ -9,13 +9,13 @@
       {%- if fraction is not none %}{{ job | counted }} · {{ (100 * fraction) | round | int }}%{% endif %}
     {%- endset %}
     <div class="job job--{{ job.status }}" data-id="{{ job.id }}" data-status="{{ job.status }}"
-         data-title="{{ job.title }}" data-summary="{{ job.summary }}" data-project-id="{{ job.project_id or '' }}"
+         data-title="{{ job.title }}" data-summary="{{ job.summary }}" data-dataset-id="{{ job.dataset_id or '' }}"
          data-progress="{{ fraction if fraction is not none else '' }}" data-progress-text="{{ counted }}" data-message="{{ job.message }}">
       <div class="job__head">
         <span class="job__title">{{ job.title }}</span>
         <span class="job__status">{{ job.status }}</span>
       </div>
-      {% if job.project_name %}<p class="job__meta">{{ job.project_name }}</p>{% endif %}
+      {% if job.dataset_name %}<p class="job__meta">{{ job.dataset_name }}</p>{% endif %}
 
       {% if job.status == "running" %}
         {% if fraction is not none %}

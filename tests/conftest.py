@@ -19,7 +19,7 @@ atexit.register(shutil.rmtree, _home, ignore_errors=True)
 os.environ["HOME"] = str(_home)
 os.environ["XDG_DATA_HOME"] = str(_home / "data")
 
-from app import code, config, db, jobs, media, projects  # noqa: E402  (after HOME is set)
+from app import config, datasets, db, jobs, media  # noqa: E402  (after HOME is set)
 
 if not config.DATA_DIR.is_relative_to(_home):  # e.g. Windows, whose folders don't come from HOME
     pytest.exit(f"The workspace would be {config.DATA_DIR}, not a temporary folder: not running tests there")
@@ -27,9 +27,7 @@ if not config.DATA_DIR.is_relative_to(_home):  # e.g. Windows, whose folders don
 
 @pytest.fixture
 def conn():
-    """A connection to a new, empty database (and no code process of an earlier test's chat, whose
-    folder goes with the workspace)."""
-    code.close_all()
+    """A connection to a new, empty database."""
     shutil.rmtree(config.DATA_DIR, ignore_errors=True)
     db.migrate()
     with closing(db.connect()) as c:
@@ -65,19 +63,19 @@ def image():
 
 @pytest.fixture
 def video(conn, tmp_path):
-    """video(project_id): a 5-frame video stored in the project (each frame a grey lighter than the
+    """video(dataset_id): a 5-frame video stored in the dataset (each frame a grey lighter than the
     last), its media id."""
     import numpy as np
     import pixelflow as pf
 
-    def store(project_id: int) -> int:
+    def store(dataset_id: int) -> int:
         file = tmp_path / "clip.mp4"
         writer = pf.VideoWriter(str(file), fps=10)
         for n in range(5):
             writer.write(np.full((48, 64, 3), n * 40, dtype=np.uint8))
         writer.close()
         with conn:
-            return media.store_video(conn, project_id, file, "clip.mp4")[0]
+            return media.store_video(conn, dataset_id, file, "clip.mp4")[0]
     return store
 
 
@@ -100,8 +98,8 @@ def street(conn, image):
         "empty.png": [],
     }
     with db.action("request", "make"), conn:
-        project_id = projects.create(conn, "Street")
+        dataset_id = datasets.create(conn, "Street")
         for n, (name, found) in enumerate(objects.items()):
-            media_id, _ = media.store(conn, project_id, image(n, size=(64, 64)), name)
-            projects.save(conn, media_id, project_id, found)
-    return project_id
+            media_id, _ = media.store(conn, dataset_id, image(n, size=(64, 64)), name)
+            datasets.save(conn, media_id, dataset_id, found)
+    return dataset_id

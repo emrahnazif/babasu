@@ -1,10 +1,10 @@
 {% extends "base.html" %}
 {% import "components.html" as ui %}
 {% set crumbs = [("Jobs", None), (job.title, None)] %}
-{% block about %}Job: {{ job.title }}{{ " for " ~ job.project_name if job.project_name }}, {{ job.status }}{% if job.total %} ({{ job | counted }}){% endif %}{% if job.summary %}: {{ job.summary }}{% endif %}.{% endblock %}
+{% block about %}Job: {{ job.title }}{{ " for " ~ job.dataset_name if job.dataset_name }}, {{ job.status }}{% if job.total %} ({{ job | counted }}){% endif %}{% if job.summary %}: {{ job.summary }}{% endif %}.{% endblock %}
 
 {% block content %}
-  {{ ui.text([job.status | capitalize, "· " ~ job.project_name if job.project_name,
+  {{ ui.text([job.status | capitalize, "· " ~ job.dataset_name if job.dataset_name,
               ["· started", ui.time(job.started_at)] if job.started_at,
               ["· finished", ui.time(job.finished_at)] if job.finished_at], muted=true) }}
   {% if job.total %}{{ ui.text(job | counted, muted=true) }}{% endif %}

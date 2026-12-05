@@ -16,8 +16,8 @@ from app import media
 from app.filters import WHERE, Filter
 from app.formatting import filesize
 
-# Not `from app import projects` (nor runs, vision): in this package those names are route modules.
-from app.projects import PROMPT, Annotation, sample
+# Not `from app import datasets` (nor runs, vision): in this package those names are route modules.
+from app.datasets import PROMPT, Annotation, sample
 from app.vision import downloads_first
 
 # The tag of API operations only the app's own pages use (the chat's, uploads): the agent's list
@@ -186,8 +186,8 @@ def check_writes(openapi: dict) -> None:
         raise RuntimeError(f"Writes that don't answer what they did (a Done response_model): {', '.join(missing)}")
 
 
-IMAGES = ("Which images: {\"project_id\": 3, \"where\": \"night\", \"count\": 10} (a project's, matching a filter, "
-          "some at random), {\"where\": \"tomato\"} (every project's matching it) or {\"media_ids\": [...]}.")
+IMAGES = ("Which images: {\"dataset_id\": 3, \"where\": \"night\", \"count\": 10} (a dataset's, matching a filter, "
+          "some at random), {\"where\": \"tomato\"} (every dataset's matching it) or {\"media_ids\": [...]}.")
 
 
 def _comma_list(value):
@@ -211,14 +211,14 @@ class Images(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
     media_ids: Annotated[list[int] | None, CommaList] = Field(None, description="By id (in a query: ?media_ids=1,2).")
-    project_id: int | None = Field(None, description="A project's images (with where); without one, where looks in every project.")
+    dataset_id: int | None = Field(None, description="A dataset's images (with where); without one, where looks in every dataset.")
     where: str | None = Field(None, max_length=2000, description=WHERE)
     count: int | None = Field(None, ge=1, description="That many of them, picked at random; empty for all.")
 
     @model_validator(mode="after")
     def _one_way(self):
-        if (self.media_ids is None) == (self.project_id is None and self.where is None):
-            raise ValueError("Name the images one way: media_ids, or project_id and/or where (every project's)")
+        if (self.media_ids is None) == (self.dataset_id is None and self.where is None):
+            raise ValueError("Name the images one way: media_ids, or dataset_id and/or where (every dataset's)")
         return self
 
     def ids(self, conn: sqlite3.Connection) -> list[int]:
@@ -230,9 +230,9 @@ class Images(BaseModel):
             if missing := sorted(set(ids) - stored):
                 raise ValueError(f"No stored images {missing}")
         else:
-            if self.project_id is not None and conn.execute("SELECT 1 FROM project WHERE id = ?", (self.project_id,)).fetchone() is None:
-                raise ValueError(f"There is no project {self.project_id}")
-            if not (ids := sample(conn, Filter.parse(self.where or ""), self.project_id)):
+            if self.dataset_id is not None and conn.execute("SELECT 1 FROM dataset WHERE id = ?", (self.dataset_id,)).fetchone() is None:
+                raise ValueError(f"There is no dataset {self.dataset_id}")
+            if not (ids := sample(conn, Filter.parse(self.where or ""), self.dataset_id)):
                 raise NoImages("No images match that filter")
         if self.count is not None and self.count < len(ids):
             ids = sorted(random.sample(ids, self.count))

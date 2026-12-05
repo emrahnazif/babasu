@@ -1,17 +1,24 @@
 /*
-  App shell (ours only, BEM names). Two full-height columns:
-    sidebar column: its own top bar + sidebar content (agent chat by default,
-                    or a page's own menu, e.g. Settings)
-    main column:    the navigation bar + an optional page toolbar + the main area
-  Both bars sit in the same grid row, so they always line up. The toolbar row is
-  empty (zero height) unless a page fills it.
-  The window never scrolls; the sidebar and main each scroll vertically on their own.
+  App shell (ours only, BEM names). Full-width by default:
+    main-bar:     brand + top-level nav (Studio · Datasets · Models) + breadcrumb + utilities
+    main-toolbar: optional page toolbar (filters, search, counts)
+    main:         scrollable content area
+
+  Pages with their own menu (e.g. Settings) add `.app--sidebar` for a two-column layout.
 */
 .app {
   height: 100%;
   display: grid;
-  grid-template-columns: var(--sidebar-width) minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr);
   grid-template-rows: var(--header-height) auto minmax(0, 1fr);
+  grid-template-areas:
+    "main-bar"
+    "main-toolbar"
+    "main";
+}
+
+.app--sidebar {
+  grid-template-columns: var(--sidebar-width) minmax(0, 1fr);
   grid-template-areas:
     "sidebar-bar main-bar"
     "sidebar     main-toolbar"
@@ -27,8 +34,7 @@
 
 .app__sidebar-bar,
 .app__main-bar,
-.app__main-toolbar,
-.app--collapsed .app__toggle {
+.app__main-toolbar {
   border-bottom: 1px solid var(--color-border);
 }
 
@@ -48,69 +54,4 @@
 
 .app__main--bleed {
   padding: 0;
-}
-
-/* Drag handle on the sidebar's right border (behaviour in js/sidebar.js): a 6px strip to grab,
-   centred on the border. Hovering it shows a thin line after a moment, so passing the pointer
-   over the border doesn't flash it; dragging or keyboard focus show it at once. */
-.app__resizer {
-  position: relative;
-  grid-column: 1;
-  grid-row: 1 / -1;
-  justify-self: end;
-  width: 6px;
-  margin-right: -3px;
-  z-index: 1;
-  cursor: col-resize;
-}
-
-.app__resizer::after {
-  content: "";
-  position: absolute;
-  inset: 0 2px;  /* a 2px line in the middle of the 6px strip */
-  background: var(--color-highlight);
-  opacity: 0;
-  transition: opacity var(--duration-fast) var(--ease-out);
-}
-
-.app__resizer:hover::after {
-  opacity: 1;
-  transition-delay: 150ms;
-}
-
-.app__resizer:active::after,
-.app__resizer:focus-visible::after {
-  opacity: 1;
-  transition-delay: 50ms;
-}
-
-.app__resizer:focus-visible {
-  outline: none;
-}
-
-/* The sidebar toggle: over the start of the sidebar's bar while it's open; on its own at the top
-   left while it's collapsed. */
-.app__toggle {
-  grid-area: sidebar-bar;
-  justify-self: start;
-  display: flex;
-  gap: var(--space-1);
-  align-items: center;
-  padding-left: var(--space-4);
-  padding-right: var(--space-2);
-}
-
-/* Collapsed: only the toggle is left of the main bar, and the main area takes the full width. */
-.app--collapsed {
-  grid-template-columns: auto minmax(0, 1fr);
-  grid-template-areas:
-    "sidebar-bar  main-bar"
-    "main-toolbar main-toolbar"
-    "main         main";
-}
-
-.app--collapsed .app__sidebar-bar,
-.app--collapsed .app__sidebar,
-.app--collapsed .app__resizer {
-  display: none;
 }

@@ -6,7 +6,7 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 
-from app import annotators, db, runs
+from app import annotators, datasets, db, runs
 from app.templating import templates
 
 router = APIRouter()
@@ -15,8 +15,7 @@ DB = Annotated[sqlite3.Connection, Depends(db.get)]
 
 @router.get("/", response_class=HTMLResponse)
 def home(request: Request):
-    """Where the app opens: drop images and ask about them (they go with the chat's next message),
-    and the models the first find downloads, said before anyone asks."""
+    """Where the app opens: drop images or videos to run in Studio or open as a Dataset."""
     return templates.TemplateResponse(request, "pages/home.html", {
         "finder": annotators.FINDERS[runs.FINDER], "to_download": runs.to_download(runs.FINDER)})
 
@@ -27,18 +26,13 @@ def components(request: Request):
     return templates.TemplateResponse(request, "pages/components.html")
 
 
-@router.get("/workflows", response_class=HTMLResponse)
-def workflows(request: Request):
-    """Every workflow: Use opens its Studio page (not built yet); Edit, the builder."""
-    return templates.TemplateResponse(request, "workflows/list.html", {"workflows": runs.workflows()})
-
-
-@router.post("/workflows/{workflow_id}/delete")
-def delete_workflow(workflow_id: str):
-    """Delete a saved workflow and go back to the list."""
-    if not runs.delete_workflow(workflow_id):
-        raise HTTPException(404, "No such saved workflow (built-ins can't be deleted)")
-    return RedirectResponse("/workflows", status_code=303)
+@router.get("/studio", response_class=HTMLResponse)
+def studio(request: Request, conn: DB):
+    """Studio: runnable apps/workflows (with Edit access to the builder) and recent batches."""
+    return templates.TemplateResponse(request, "studio/list.html", {
+        "workflows": runs.workflows(),
+        "batches": datasets.list_all(conn, kind="batch"),
+    })
 
 
 def _builder(request: Request, workflow_id: str | None, document: dict):
@@ -46,13 +40,13 @@ def _builder(request: Request, workflow_id: str | None, document: dict):
         "workflow_id": workflow_id, "document": document, "builtin": workflow_id in runs.BUILTIN})
 
 
-@router.get("/workflows/new", response_class=HTMLResponse)
+@router.get("/studio/workflows/new", response_class=HTMLResponse)
 def new_workflow(request: Request):
     """The builder on an empty canvas; saving names the new workflow."""
     return _builder(request, None, {"name": "", "description": "", "nodes": []})
 
 
-@router.get("/workflows/{workflow_id}/edit", response_class=HTMLResponse)
+@router.get("/studio/workflows/{workflow_id}/edit", response_class=HTMLResponse)
 def edit_workflow(request: Request, workflow_id: str):
     """The builder: mozo's editor on the workflow, with our bar (name, Test, Save). A built-in is
     saved as a copy."""
@@ -62,7 +56,9 @@ def edit_workflow(request: Request, workflow_id: str):
     return _builder(request, workflow_id, document)
 
 
-@router.get("/studio", response_class=HTMLResponse)
-def studio(request: Request):
-    """The workflows to use, each a link to its Studio page (not built yet)."""
-    return templates.TemplateResponse(request, "studio/list.html", {"workflows": runs.workflows()})
+@router.post("/studio/workflows/{workflow_id}/delete")
+def delete_workflow(workflow_id: str):
+    """Delete a saved workflow and go back to Studio."""
+    if not runs.delete_workflow(workflow_id):
+        raise HTTPException(404, "No such saved workflow (built-ins can't be deleted)")
+    return RedirectResponse("/studio", status_code=303)

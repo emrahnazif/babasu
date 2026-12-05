@@ -206,7 +206,7 @@ export function clickTool(editor, canvas, classes) {
     nameField.value = "";
     finish();
     if (!refining) editor.createAnnotation({ ...shape, class_id: classId });
-    // A detection project's answer is a box: an outline the object had stays.
+    // A detection dataset's answer is a box: an outline the object had stays.
     else editor.updateAnnotation(refining.id, { ...shape, class_id: classId, score: null });
   }
 

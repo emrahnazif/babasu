@@ -48,8 +48,8 @@ class JobListed(Answer):
     id: int = Field(description="The job's id.")
     kind: str = Field(description="What it does: import, run, auto-annotate, download, load…")
     title: str = Field(description="Its kind in words.")
-    project_id: int | None = Field(description="The project it works on; null: none.")
-    project_name: str | None
+    dataset_id: int | None = Field(description="The dataset it works on; null: none.")
+    dataset_name: str | None
     status: str = Field(description="queued, running, succeeded, failed, cancelled or interrupted.")
     active: bool = Field(description="Queued or running.")
     done: int = Field(description="How many of its items are done.")

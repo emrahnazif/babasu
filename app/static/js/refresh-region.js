@@ -1,5 +1,5 @@
 // Refresh region: part of a page reloaded from the server when something happens elsewhere.
-//   <div id="…" data-refresh-on="job-ended" data-refresh-if="projectId=3">
+//   <div id="…" data-refresh-on="job-ended" data-refresh-if="datasetId=3">
 // When an event named in data-refresh-on fires on document, and its detail matches
 // data-refresh-if ("key=value", optional), the region is replaced by the element with the same id
 // in a fresh copy of this page. Several events at once cause one reload.

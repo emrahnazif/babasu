@@ -1,16 +1,16 @@
 {% extends "base.html" %}
 {% import "components.html" as ui %}
-{# The new project page (project is none) and a project's edit page: one form. `values` is what
-   the fields show: the project's, or what was typed when a save was refused (`error` says why).
+{# The new dataset page (dataset is none) and a dataset's edit page: one form. `values` is what
+   the fields show: the dataset's, or what was typed when a save was refused (`error` says why).
    The class rows are this page's own editor, not a shared component: js/class-list.js adds and
    removes them (marked for it with data-*), picking each new class a colour from the palette.
    Saving the classes never changes images: a class images have is hidden (the eye), cleared (its
    annotations deleted, confirmed in a dialog; then it can be removed) or renamed (on the images
    too, confirmed). #}
-{% if project %}
-  {% set crumbs = [(project.name, "/projects/" ~ project.id), ("Edit", None)] %}
+{% if dataset %}
+  {% set crumbs = [(dataset.name, "/datasets/" ~ dataset.id), ("Edit", None)] %}
 {% else %}
-  {% set crumbs = [("New project", None)] %}
+  {% set crumbs = [("New dataset", None)] %}
 {% endif %}
 
 {% macro class_row(c, saved, i=0) %}
@@ -19,7 +19,7 @@
     <td><input type="color" name="class_color" value="{{ c.color }}" aria-label="Colour"></td>
     <td><input name="class_name" value="{{ c.name }}" required maxlength="100" aria-label="Name"{% if saved %} readonly{% endif %}></td>
     <td><input name="class_prompt" value="{{ c.prompt if c.prompt != c.name }}" maxlength="500" placeholder="Same as the name" aria-label="Prompt"></td>
-    {% if project %}
+    {% if dataset %}
       <td class="muted">
         {% if saved %}
           <span>{{ used.annotations if used else 0 }}</span><span hidden>Removed</span>
@@ -27,7 +27,7 @@
       </td>
       <td>
         {% if saved %}
-          <label class="eye" title="Show or hide its annotations on this project's pages">
+          <label class="eye" title="Show or hide its annotations on this dataset's pages">
             <input type="checkbox" name="class_hidden" value="{{ c.name }}"{% if c.hidden %} checked{% endif %} aria-label="Hidden">
             {{ icon("eye") }}{{ icon("eye-slash") }}</label>
         {% endif %}
@@ -47,39 +47,39 @@
 {% block scripts %}<script type="module" src="/static/js/class-list.js"></script>{% endblock %}
 
 {% block content %}
-  {% set at = "/projects/" ~ project.id if project else "/projects" %}
-  {% call ui.form(at ~ "/edit" if project else at, error=error) %}
+  {% set at = "/datasets/" ~ dataset.id if dataset else "/datasets" %}
+  {% call ui.form(at ~ "/edit" if dataset else at, error=error) %}
     {{ ui.fields([
-      ui.input("name", "Name", values.name, maxlength=200, autofocus=not project, placeholder="Untitled project"),
+      ui.input("name", "Name", values.name, maxlength=200, autofocus=not dataset, placeholder="Untitled dataset"),
       ui.textarea("description", "Description", values.description, maxlength=2000),
       ui.select("task", "Type", [("", "Not chosen")] + tasks.items() | list + [(none, "Classification (later)")], values.task or ""),
-      ui.select("annotator", "Auto-annotator", [("", "Suggested for its type")] + annotators.items() | list, values.annotator or "") if project,
+      ui.select("annotator", "Auto-annotator", [("", "Suggested for its type")] + annotators.items() | list, values.annotator or "") if dataset,
     ]) }}
 
     {% call ui.section("Classes", ['The prompt is what the auto-annotator looks for, e.g. "hole in the road surface" for a class named pothole.',
-                                   "Images keep their annotations whatever happens here: the eye hides a class on this project's pages; "
-                                   "a class images have can be renamed or cleared (both change the images, and History can undo them), and removed once it's on none." if project],
+                                   "Images keep their annotations whatever happens here: the eye hides a class on this dataset's pages; "
+                                   "a class images have can be renamed or cleared (both change the images, and History can undo them), and removed once it's on none." if dataset],
                        id="classes-section") %}
       <table>
         <thead>
-          <tr><th>Colour</th><th>Name</th><th>Prompt</th>{% if project %}<th>Annotations</th><th>Shown</th>{% endif %}<th></th></tr>
+          <tr><th>Colour</th><th>Name</th><th>Prompt</th>{% if dataset %}<th>Annotations</th><th>Shown</th>{% endif %}<th></th></tr>
         </thead>
         <tbody id="classes" data-palette='{{ palette | tojson }}'>
-          {% for c in values.classes %}{{ class_row(c, project and c.name in saved_names, loop.index) }}{% endfor %}
+          {% for c in values.classes %}{{ class_row(c, dataset and c.name in saved_names, loop.index) }}{% endfor %}
         </tbody>
       </table>
       <template id="class-row">{{ class_row({"name": "", "color": palette[0], "prompt": ""}, false) }}</template>
       <div class="actions start"><button class="button secondary" type="button" data-add-class>Add class</button></div>
     {% endcall %}
 
-    {{ ui.actions([ui.button("Cancel", href=at, variant="secondary"), ui.button("Save" if project else "Create", submit=true)], variant="divided") }}
+    {{ ui.actions([ui.button("Cancel", href=at, variant="secondary"), ui.button("Save" if dataset else "Create", submit=true)], variant="divided") }}
   {% endcall %}
 
-  {% if project %}
+  {% if dataset %}
     {# Each class's Rename and Clear annotations, confirmed: their own forms, outside the page's. #}
     {% for c in values.classes if c.name in saved_names %}
       {{ ui.dialog("rename-" ~ loop.index, "Rename " ~ c.name, form=at ~ "/classes/rename",
-                   description="Its annotations on this project's images are renamed too. Another class's name merges them.",
+                   description="Its annotations on this dataset's images are renamed too. Another class's name merges them.",
                    actions=ui.button("Rename", submit=true), children=[
         ui.hidden("name", c.name), ui.input("new_name", "New name", c.name, required=true, maxlength=100)]) }}
       {% set used = counts.get(c.name) %}
@@ -93,16 +93,16 @@
       {% endif %}
     {% endfor %}
 
-    {% call ui.section("Delete project", "Removes its images and their annotations. History can undo it for 30 days.") %}
+    {% call ui.section("Delete dataset", "Removes its images and their annotations. History can undo it for 30 days.") %}
       {% if deletion.jobs %}
-        {{ ui.text(deletion.jobs | plural("job") ~ " of this project " ~ ("is" if deletion.jobs == 1 else "are") ~ " queued or running: cancel "
+        {{ ui.text(deletion.jobs | plural("job") ~ " of this dataset " ~ ("is" if deletion.jobs == 1 else "are") ~ " queued or running: cancel "
                    ~ ("it" if deletion.jobs == 1 else "them") ~ " in Jobs first.", error=true) }}
       {% else %}
-        {{ ui.actions(ui.button("Delete project…", variant="destructive", popover="delete-project")) }}
+        {{ ui.actions(ui.button("Delete dataset…", variant="destructive", popover="delete-dataset")) }}
       {% endif %}
     {% endcall %}
 
-    {{ ui.dialog("delete-project", "Delete " ~ project.name ~ "?", form=at ~ "/delete", alert=true,
+    {{ ui.dialog("delete-dataset", "Delete " ~ dataset.name ~ "?", form=at ~ "/delete", alert=true,
                  actions=ui.button("Delete", variant="destructive", submit=true), children=[
       ui.text("This removes its " ~ deletion.images | plural("image") ~ " and their " ~ deletion.annotations | plural("annotation") ~ "."),
       ui.text("History can undo it for 30 days.", muted=true),

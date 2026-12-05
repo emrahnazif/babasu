@@ -1,5 +1,5 @@
 """Vision models (mozo's): the Models page (forms post, then redirect back), and the same data
-and actions as JSON under /api/vision."""
+and actions as JSON under /api/models."""
 
 import sqlite3
 from typing import Annotated, Literal
@@ -129,7 +129,7 @@ def unload_all():
 # --- API ---
 
 
-@router.get("/api/vision/models", response_model=list[FamilyListed])
+@router.get("/api/models", response_model=list[FamilyListed])
 def api_models(conn: DB, task: Annotated[str | None, Query(description="Only the models for one task, e.g. object_detection.")] = None) -> list[dict]:
     """Every model mozo publishes (?task= those for one task), by family, with each variant's state
     and bytes left to download (a family's answer has what it is, and each variant's licence and
@@ -141,7 +141,35 @@ def api_models(conn: DB, task: Annotated[str | None, Query(description="Only the
             for f in vision.catalogue(conn, task)]
 
 
-@router.get("/api/vision/models/{family}", response_model=ModelFamily)
+class Freed(Done):
+    freed: int = Field(description="Bytes deleted.")
+
+
+class Unloaded(Done):
+    unloaded: int = Field(description="How many models it unloaded.")
+
+
+@router.get("/api/models/loaded", response_model=list[LoadedModel])
+def api_loaded() -> list[dict]:
+    """The loaded models, with device, runtime, when last used and estimated memory in bytes."""
+    return vision.loaded()
+
+
+@router.delete("/api/models/loaded/{family}/{variant}", response_model=Unloaded)
+def api_unload(family: str, variant: str) -> dict:
+    """Unloads a model from memory (it loads again when something uses it)."""
+    unloaded = int(vision.unload(family, variant))
+    return {"unloaded": unloaded, "did": f"Unloaded {family} {variant}" if unloaded else f"{family} {variant} wasn't loaded"}
+
+
+@router.delete("/api/models/loaded", response_model=Unloaded)
+def api_unload_all() -> dict:
+    """Unloads every model from memory, e.g. to free it for something else."""
+    unloaded = vision.unload_all()
+    return {"unloaded": unloaded, "did": f"Unloaded {plural(unloaded, 'model')}"}
+
+
+@router.get("/api/models/{family}", response_model=ModelFamily)
 def api_model_family(family: str, conn: DB) -> dict:
     """One model family: what it is and how it works, its task, and each variant's licence, size,
     state and bytes left to download."""
@@ -151,15 +179,7 @@ def api_model_family(family: str, conn: DB) -> dict:
     return found[0]
 
 
-class Freed(Done):
-    freed: int = Field(description="Bytes deleted.")
-
-
-class Unloaded(Done):
-    unloaded: int = Field(description="How many models it unloaded.")
-
-
-@router.post("/api/vision/models/{family}/{variant}/download", status_code=202, response_model=Started,
+@router.post("/api/models/{family}/{variant}/download", status_code=202, response_model=Started,
              response_model_exclude_unset=True)
 def api_download(family: str, variant: str, conn: DB) -> dict:
     """Starts a job that downloads the model's files; follow it at /api/jobs/{job_id}."""
@@ -170,36 +190,16 @@ def api_download(family: str, variant: str, conn: DB) -> dict:
                                       else f"{family} {variant} is downloaded already"}
 
 
-@router.delete("/api/vision/models/{family}/{variant}/weights", response_model=Freed)
+@router.delete("/api/models/{family}/{variant}/weights", response_model=Freed)
 def api_remove(family: str, variant: str) -> dict:
     """Deletes the model's downloaded files; 409 while it's downloading."""
     freed = _remove(family, variant)
     return {"freed": freed, "did": f"Deleted {family} {variant}'s files ({filesize(freed)})"}
 
 
-@router.post("/api/vision/models/{family}/{variant}/load", status_code=202, response_model=Started,
+@router.post("/api/models/{family}/{variant}/load", status_code=202, response_model=Started,
              response_model_exclude_unset=True)
 def api_load(family: str, variant: str, conn: DB) -> dict:
     """Starts a job that loads the model, after downloading it if it isn't downloaded."""
     job_id = _start_load(conn, family, variant)
     return {"job_id": job_id} | started(conn, job_id, f"Started loading {family} {variant}")
-
-
-@router.get("/api/vision/loaded", response_model=list[LoadedModel])
-def api_loaded() -> list[dict]:
-    """The loaded models, with device, runtime, when last used and estimated memory in bytes."""
-    return vision.loaded()
-
-
-@router.delete("/api/vision/loaded/{family}/{variant}", response_model=Unloaded)
-def api_unload(family: str, variant: str) -> dict:
-    """Unloads a model from memory (it loads again when something uses it)."""
-    unloaded = int(vision.unload(family, variant))
-    return {"unloaded": unloaded, "did": f"Unloaded {family} {variant}" if unloaded else f"{family} {variant} wasn't loaded"}
-
-
-@router.delete("/api/vision/loaded", response_model=Unloaded)
-def api_unload_all() -> dict:
-    """Unloads every model from memory, e.g. to free it for something else."""
-    unloaded = vision.unload_all()
-    return {"unloaded": unloaded, "did": f"Unloaded {plural(unloaded, 'model')}"}

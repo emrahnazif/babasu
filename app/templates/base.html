@@ -1,10 +1,9 @@
 {% set s = settings() %}
-{# A page whose sidebar is its own menu (e.g. settings) sets sidebar_collapsible = false. #}
-{% set collapsible = sidebar_collapsible | default(true) %}
-{% set collapsed = collapsible and s.sidebar_collapsed %}
-{# A page that fills the main area edge to edge (e.g. one image) sets main_bleed = true: no padding. #}
+{# Pages with their own navigation sidebar (e.g. Settings) set has_sidebar = true. #}
+{% set show_sidebar = has_sidebar | default(false) %}
+{# A page that fills the main area edge to edge (e.g. image/workflow editor) sets main_bleed = true. #}
 {% set bleed = main_bleed | default(false) %}
-{# The page's breadcrumb, and the navigation item it's in (config.NAV). #}
+{# The page's breadcrumb, and the top-level section it belongs to (config.NAV). #}
 {% set trail = crumbs | default([]) %}
 {% set here = section_of(request.url.path, trail) %}
 <!doctype html>
@@ -12,23 +11,14 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  {# The window title follows the breadcrumb, current page first: "Street cars · babasu". #}
   {% set names = (trail | map("first") | reverse | list) or ([here.label] if here else []) %}
   <title>{% block title %}{{ (names + [app_name]) | join(" · ") }}{% endblock %}</title>
-  {# What the page shows, in a line or two of its own words (its `about` block): the chat sends it
-     with a message, so the agent knows what "this" and "these" are. #}
-  <meta name="about" content="{% filter striptags | e %}{% block about %}{% endblock %}{% endfilter %}">
   <link rel="icon" type="image/svg+xml" href="{{ url_for('static', path='brand/app-icon.svg') }}">
   <link rel="stylesheet" href="{{ url_for('static', path='css/main.css') }}">
-  <script type="module" src="{{ url_for('static', path='js/sidebar.js') }}"></script>
-  <script type="module" src="{{ url_for('static', path='js/chat.js') }}"></script>
   <script type="module" src="{{ url_for('static', path='js/jobs.js') }}"></script>
   <script type="module" src="{{ url_for('static', path='js/drop-zone.js') }}"></script>
-  <script type="module" src="{{ url_for('static', path='js/fill.js') }}"></script>
   <script type="module" src="{{ url_for('static', path='js/background-form.js') }}"></script>
   <script type="module" src="{{ url_for('static', path='js/refresh-region.js') }}"></script>
-  <script type="module" src="{{ url_for('static', path='js/model-test.js') }}"></script>
-  <script type="module" src="{{ url_for('static', path='js/command.js') }}"></script>
   <script type="module" src="{{ url_for('static', path='js/shortcuts.js') }}"></script>
   <script type="module" src="{{ url_for('static', path='js/menu.js') }}"></script>
   <script type="module" src="{{ url_for('static', path='js/select.js') }}"></script>
@@ -37,79 +27,64 @@
   {% block scripts %}{% endblock %}
 </head>
 <body>
-  <div class="app{% if collapsed %} app--collapsed{% endif %}" style="--sidebar-width: {{ s.sidebar_width }}px">
-    <div class="app__sidebar-bar">
-      <div class="topbar">
-        {% if collapsible %}
-          <div class="topbar__right">
-            <button class="icon-button" type="button" popovertarget="chat-history" data-shortcut="mod+k" aria-label="Search chats" title="Search chats">{{ icon("chat-bubble-left-right") }}</button>
-            <button class="icon-button" type="submit" form="chat-history-form" data-shortcut="mod+n" aria-label="New chat" title="New chat">{{ icon("pencil-square") }}</button>
+  <div class="app{% if show_sidebar %} app--sidebar{% endif %}" style="--sidebar-width: 15rem">
+    {% if show_sidebar %}
+      <div class="app__sidebar-bar">
+        <div class="topbar">
+          <div class="topbar__left">
+            <a class="brand" href="/">{{ logo() }}<span>{{ app_name }}</span></a>
           </div>
-        {% endif %}
-      </div>
-    </div>
-
-    {# The sidebar toggle stays at the top left, open or collapsed, with back and forward (js/go.js). #}
-    {% if collapsible %}
-      <div class="app__toggle">
-        <button class="icon-button" id="sidebar-toggle" type="button" data-shortcut="mod+b" aria-label="Toggle sidebar" title="Toggle sidebar" aria-expanded="{{ 'false' if collapsed else 'true' }}">{{ icon("panel") }}</button>
-        <button class="icon-button" type="button" data-go="-1" data-shortcut="mod+[" aria-label="Back" title="Back">{{ icon("chevron-left") }}</button>
-        <button class="icon-button" type="button" data-go="1" data-shortcut="mod+]" aria-label="Forward" title="Forward">{{ icon("chevron-right") }}</button>
-      </div>
-    {% endif %}
-
-    <aside class="app__sidebar">
-      {# The chat records this page as where it's open; self.title() is the page's own title. #}
-      {% block sidebar %}{% with page_title = self.title() %}{% include "partials/chat.html" %}{% endwith %}{% endblock %}
-    </aside>
-
-    <div class="app__resizer" role="separator" aria-orientation="vertical" aria-label="Resize sidebar" tabindex="0"
-         aria-valuemin="{{ sidebar_min_width }}" aria-valuemax="{{ sidebar_max_width }}" aria-valuenow="{{ s.sidebar_width }}"></div>
-
-    <header class="app__main-bar">
-     <div class="topbar">
-      <div class="topbar__left">
-        {# Where you are: the section (a menu to switch to another), then the page's `crumbs`,
-           (label, href) pairs set at the top of its template; the last one is this page. #}
-        <nav class="breadcrumb" aria-label="Breadcrumb">
-          <button class="topbar__button breadcrumb__switch" type="button" popovertarget="sections"
-                  aria-label="Go to section" title="Go to section">{{ here.label if here else app_name }}{{ icon("chevron-up-down") }}</button>
-          {% for label, href in trail %}
-            <span class="breadcrumb__separator" aria-hidden="true">›</span>
-            {% if href and not loop.last %}
-              <a class="breadcrumb__item" href="{{ href }}" title="{{ label }}">{{ label }}</a>
-            {% else %}
-              <span class="breadcrumb__item" title="{{ label }}"{% if loop.last %} aria-current="page"{% endif %}>{{ label }}</span>
-            {% endif %}
-          {% endfor %}
-        </nav>
-        <div id="sections" class="menu" popover>
-          {% for group in nav %}
-            {% if not loop.first %}<div class="menu__separator"></div>{% endif %}
-            {% for item in group %}
-              <a class="menu__item" href="{{ item.href }}"{% if item == here %} aria-current="page"{% endif %}><span class="menu__check">{{ icon("check") }}</span>{{ item.label }}</a>
-            {% endfor %}
-          {% endfor %}
         </div>
       </div>
+      <aside class="app__sidebar">
+        {% block sidebar %}{% endblock %}
+      </aside>
+    {% endif %}
 
-      <div class="topbar__right">
-        {# The page's own actions, before the app-wide icons. #}
-        {% set actions %}{% block actions %}{% endblock %}{% endset %}
-        {% if actions | trim %}{{ actions }}<span class="topbar__divider" aria-hidden="true"></span>{% endif %}
-        {% set job_overview = jobs_overview() %}
-        <button class="icon-button jobs-button" type="button" popovertarget="jobs-drawer" aria-label="Jobs" title="Jobs">
-          {{ icon("queue-list") }}
-          <span class="jobs-button__count" id="jobs-count" {% if not job_overview.active %}hidden{% endif %}>{{ job_overview.active }}</span>
-        </button>
-        {# A page that has its own return target (e.g. settings) passes `next`; keep it. #}
-        <a class="icon-button" href="/settings/general?next={{ (next if next is defined else request.url.path) | urlencode }}" aria-label="Settings" title="Settings">{{ icon("cog-6-tooth") }}</a>
+    <header class="app__main-bar">
+      <div class="topbar">
+        <div class="topbar__left">
+          {% if not show_sidebar %}
+            <a class="brand" href="/">{{ logo() }}<span>{{ app_name }}</span></a>
+            <span class="topbar__divider" aria-hidden="true"></span>
+            <nav class="nav" aria-label="Main">
+              {% for group in nav %}
+                {% for item in group %}
+                  <a class="nav__link" href="{{ item.href }}"{% if item == here %} aria-current="page"{% endif %}>{{ item.label }}</a>
+                {% endfor %}
+              {% endfor %}
+            </nav>
+          {% endif %}
+
+          {% if trail %}
+            {% if not show_sidebar %}<span class="topbar__divider" aria-hidden="true"></span>{% endif %}
+            <nav class="breadcrumb" aria-label="Breadcrumb">
+              {% for label, href in trail %}
+                {% if not loop.first %}<span class="breadcrumb__separator" aria-hidden="true">›</span>{% endif %}
+                {% if href and not loop.last %}
+                  <a class="breadcrumb__item" href="{{ href }}" title="{{ label }}">{{ label }}</a>
+                {% else %}
+                  <span class="breadcrumb__item" title="{{ label }}"{% if loop.last %} aria-current="page"{% endif %}>{{ label }}</span>
+                {% endif %}
+              {% endfor %}
+            </nav>
+          {% endif %}
+        </div>
+
+        <div class="topbar__right">
+          {% set actions %}{% block actions %}{% endblock %}{% endset %}
+          {% if actions | trim %}{{ actions }}<span class="topbar__divider" aria-hidden="true"></span>{% endif %}
+          {% set job_overview = jobs_overview() %}
+          <button class="icon-button jobs-button" type="button" popovertarget="jobs-drawer" aria-label="Jobs" title="Jobs">
+            {{ icon("queue-list") }}
+            <span class="jobs-button__count" id="jobs-count" {% if not job_overview.active %}hidden{% endif %}>{{ job_overview.active }}</span>
+          </button>
+          <a class="icon-button" href="/history" aria-label="History" title="History">{{ icon("document-text") }}</a>
+          <a class="icon-button" href="/settings/general?next={{ (next if next is defined else request.url.path) | urlencode }}" aria-label="Settings" title="Settings">{{ icon("cog-6-tooth") }}</a>
+        </div>
       </div>
-     </div>
     </header>
 
-    {# A page's own toolbar under the main bar (filters, search, counts): {% block toolbar %},
-       filled with .topbar slots. Pages without one don't get the row. #}
     {% set toolbar %}{% block toolbar %}{% endblock %}{% endset %}
     {% if toolbar | trim %}<div class="app__main-toolbar"><div class="topbar">{{ toolbar }}</div></div>{% endif %}
 
@@ -128,19 +103,6 @@
       {% with jobs = job_overview.jobs, active = job_overview.active %}{% include "partials/jobs.html" %}{% endwith %}
     </div>
   </div>
-
-  {# Search chats: opens from the button by New chat (or its shortcut); results come from /agent/history as
-     you type (js/command.js). Picking one opens it (POST /agent/open); New chat submits the form
-     with no id. #}
-  {% if collapsible %}
-    <div id="chat-history" class="command" popover data-command-src="/agent/history" aria-label="Search chats">
-      <input class="command__input" type="text" placeholder="Search chats…" aria-label="Search chats" autocomplete="off" spellcheck="false">
-      <form class="command__results" id="chat-history-form" method="post" action="/agent/open">
-        <input type="hidden" name="next" value="{{ request.url.path }}">
-        <div class="command__list"></div>
-      </form>
-    </div>
-  {% endif %}
 
   {# Toasts: js/toast.js clones the template; "manual" keeps the stack open above everything. #}
   <div id="toasts" class="toasts" popover="manual" aria-live="polite"></div>

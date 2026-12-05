@@ -1,6 +1,6 @@
 import pytest
 
-from app import projects
+from app import datasets
 from app.filters import Filter, FilterError
 
 
@@ -36,14 +36,14 @@ def test_text_that_cant_be_read_is_refused(text):
     ("CAR -(car size:8..16)", {"big.png"}),  # class names in any case
 ])
 def test_a_filter_finds_the_images_it_describes(conn, street, text, names):
-    found = projects.browse(conn, Filter.parse(text), project_id=street)["images"]
+    found = datasets.browse(conn, Filter.parse(text), dataset_id=street)["images"]
     assert {i["filename"] for i in found} == names
 
 
-def test_a_class_the_project_doesnt_have_is_refused(conn, street):
+def test_a_class_the_dataset_doesnt_have_is_refused(conn, street):
     """A typo would otherwise find nothing, which looks like an answer."""
     with pytest.raises(FilterError):
-        projects.browse(conn, Filter.parse("cra"), project_id=street)
+        datasets.browse(conn, Filter.parse("cra"), dataset_id=street)
 
 
 @pytest.mark.parametrize("text, says", [
@@ -59,10 +59,10 @@ def test_a_term_that_isnt_one_says_how_to_write_it(text, says):
 
 
 def test_statistics_of_a_class_say_how_to_count_its_images(conn, street):
-    with pytest.raises(FilterError, match=rf"GET /api/images\?project_id={street}&where=car"):
-        projects.stats(conn, street, "car")
+    with pytest.raises(FilterError, match=rf"GET /api/images\?dataset_id={street}&where=car"):
+        datasets.stats(conn, street, "car")
 
 
 def test_deleting_objects_without_naming_them_says_how(conn, street):
     with pytest.raises(ValueError, match=r"\(car\) for every car"):
-        projects.change(conn, street, Filter(), "delete_objects", None, None)
+        datasets.change(conn, street, Filter(), "delete_objects", None, None)

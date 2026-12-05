@@ -1,20 +1,20 @@
-{# One image of a project, large, in the annotation editor (js/annotation-editor.js). ← → go
-   through the images the project page was showing (its filter comes along in the URL). In the
+{# One image of a dataset, large, in the annotation editor (js/annotation-editor.js). ← → go
+   through the images the dataset page was showing (its filter comes along in the URL). In the
    middle, the class (the selected object's, or new objects'). In the main bar, Auto-annotate (the
-   project's auto-annotator on this image; the editor shows what it added when the job ends) and
-   Edit project, as on the project page. Typing a name in the class menu that the project hasn't had
+   dataset's auto-annotator on this image; the editor shows what it added when the job ends) and
+   Edit dataset, as on the dataset page. Typing a name in the class menu that the dataset hasn't had
    makes a new class.
    A video is shown a worked frame at a time (`frame`, of `frames`), each a picture of its own the
    editor works on as on an image, with the timeline under it (js/video.js): ← → step through its
    frames, and Shift + ← → go to the previous and next image. #}
 {% extends "base.html" %}
-{% from "projects/macros.html" import downloads %}
-{% set project, params = image.project, {"where": image.filter} %}
+{% from "datasets/macros.html" import downloads %}
+{% set dataset, params = image.dataset, {"where": image.filter} %}
 {% set main_bleed = true %}
-{% set crumbs = [(project.name, "/projects/" ~ project.id ~ query(params)), (image.filename, None)] %}
+{% set crumbs = [(dataset.name, "/datasets/" ~ dataset.id ~ query(params)), (image.filename, None)] %}
 {% from "partials/select.html" import select %}
 {% set video = image.video %}
-{% block about %}{{ "Video" if video else "Image" }} {{ image.filename }}{% if video %} at frame {{ frame }} ({{ time | clock(true) }} of {{ video.duration | clock(true) }}){% endif %} (media_id {{ image.media_id }}) of project {{ project.name }} (id {{ project.id }}); its objects, by place: {% set listed = image.annotations[:40] %}{% for a in listed %}#{{ loop.index0 }} {{ a["class"] }}{{ ", " if not loop.last }}{% else %}none{% endfor %}{% if image.annotations | length > listed | length %} and {{ image.annotations | length - listed | length }} more{% endif %}.{% endblock %}
+{% block about %}{{ "Video" if video else "Image" }} {{ image.filename }}{% if video %} at frame {{ frame }} ({{ time | clock(true) }} of {{ video.duration | clock(true) }}){% endif %} (media_id {{ image.media_id }}) of dataset {{ dataset.name }} (id {{ dataset.id }}); its objects, by place: {% set listed = image.annotations[:40] %}{% for a in listed %}#{{ loop.index0 }} {{ a["class"] }}{{ ", " if not loop.last }}{% else %}none{% endfor %}{% if image.annotations | length > listed | length %} and {{ image.annotations | length - listed | length }} more{% endif %}.{% endblock %}
 
 {# A class in the class menu; js/annotation-editor.js clones the template of one for a new class. #}
 {% macro class_item(class) %}
@@ -31,15 +31,15 @@
   {% endif %}
 {% endmacro %}
 
-{# The main bar: the project's own actions, as on the project page. #}
+{# The main bar: the dataset's own actions, as on the dataset page. #}
 {% block actions %}
-  {% if project.classes and annotator %}
+  {% if dataset.classes and annotator %}
     <form method="post" action="/images/{{ image.media_id }}/annotate" data-background-form>
       <button class="icon-button" type="submit" aria-label="Auto-annotate"
               title="Auto-annotate this image with {{ annotators[annotator] }}{% if to_download %}; downloads {{ downloads(to_download) }} first{% endif %}">{{ icon("sparkles") }}</button>
     </form>
   {% endif %}
-  <a class="icon-button" href="/projects/{{ project.id }}/edit" aria-label="Edit project" title="Edit project">{{ icon("pencil-square") }}</a>
+  <a class="icon-button" href="/datasets/{{ dataset.id }}/edit" aria-label="Edit dataset" title="Edit dataset">{{ icon("pencil-square") }}</a>
 {% endblock %}
 
 {% block scripts %}
@@ -54,13 +54,13 @@
     <span>{{ image.position }} of {{ image.match_count }}</span>
     {{ step(image.next_id, "Next image", "chevron-right", "arrowright") }}
   </div>
-  {% set first = project.classes | rejectattr("hidden") | first %}
+  {% set first = dataset.classes | rejectattr("hidden") | first %}
     <div class="topbar__center">
       <button class="topbar__button" type="button" popovertarget="class-menu" title="Class">
         <span class="badge{% if not first %} plain{% endif %}" id="class-shown"{% if first %} style="--badge-color: {{ first.color }}"{% endif %}>{{ first.name if first else "No class" }}</span>{{ icon("chevron-up-down") }}</button>
       <div id="class-menu" class="menu" popover>
         <input class="menu__search" type="search" placeholder="Class…" aria-label="Class" autocomplete="off" autofocus>
-        {% for class in project.classes if not class.hidden %}{{ class_item(class) }}{% endfor %}
+        {% for class in dataset.classes if not class.hidden %}{{ class_item(class) }}{% endfor %}
         <button class="menu__item" type="button" data-new-class data-search-typed hidden>
           {{ icon("plus") }}<span>New class “<span data-search-echo></span>”</span></button>
       </div>
@@ -87,7 +87,7 @@
       </div>
     </div>
   <div class="topbar__right">
-    <span id="image-count" class="muted" data-refresh-on="job-ended annotations-saved" data-refresh-if="projectId={{ project.id }}">
+    <span id="image-count" class="muted" data-refresh-on="job-ended annotations-saved" data-refresh-if="datasetId={{ dataset.id }}">
       {{ image.width }} × {{ image.height }} · {% if video %}{{ video.duration | clock }} · {% endif %}{{ count | plural("annotation") }}</span>
   </div>
 {% endblock %}
@@ -101,9 +101,9 @@
       {# On a video, the editor saves, and the click tool works, on the frame shown (data-frame). #}
       <svg viewBox="0 0 {{ image.width }} {{ image.height }}"
            data-annotations='{{ image.annotations | tojson }}' data-hidden='{{ image.hidden | tojson }}'
-           data-hides='{{ project.classes | selectattr("hidden") | map(attribute="name") | list | tojson }}'
-           data-classes='{{ project.classes | rejectattr("hidden") | list | tojson }}'
-           data-source="/api/images/{{ image.media_id }}" data-project-id="{{ project.id }}" data-unnamed="{{ palette[0] }}"
+           data-hides='{{ dataset.classes | selectattr("hidden") | map(attribute="name") | list | tojson }}'
+           data-classes='{{ dataset.classes | rejectattr("hidden") | list | tojson }}'
+           data-source="/api/images/{{ image.media_id }}" data-dataset-id="{{ dataset.id }}" data-unnamed="{{ palette[0] }}"
            data-save="/api/images/{{ image.media_id }}/annotations"
            data-segment="/api/images/{{ image.media_id }}/segment"
            data-prepare="/api/images/{{ image.media_id }}/prepare"
@@ -146,7 +146,7 @@
         {{ select("sample-fps", "sample_fps", rates, v.sample_fps, label="Frames worked on", compact=true) }}
       </form>
     </div>
-    <div class="tracks" id="timeline-tracks" data-tracks data-refresh-on="annotations-saved job-ended" data-refresh-if="projectId={{ image.project.id }}"
+    <div class="tracks" id="timeline-tracks" data-tracks data-refresh-on="annotations-saved job-ended" data-refresh-if="datasetId={{ image.dataset.id }}"
          style="--tick: {{ 100 / (v.duration * v.sample_fps) }}%">
       <div class="ruler"><span></span><span data-lane></span></div>
       {% for row in rows %}

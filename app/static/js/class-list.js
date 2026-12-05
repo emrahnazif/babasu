@@ -1,4 +1,4 @@
-// The class rows of the project form (projects/form.html):
+// The class rows of the dataset form (datasets/form.html):
 //   <tbody id="classes" data-palette='["#c82e2d", …]'> rows </tbody>
 //   <template id="class-row"> a new row </template>  <button data-add-class>  <button data-remove-class>
 // Add class appends a new row with the first palette colour no row uses (a removed row's too).

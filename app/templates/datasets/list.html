@@ -1,0 +1,23 @@
+{% extends "base.html" %}
+{% import "components.html" as ui %}
+
+{% block actions %}
+  {{ ui.button("New dataset", href="/datasets/new", variant="icon", icon="plus") }}
+{% endblock %}
+
+{% block content %}
+  {% if datasets %}
+    {% call ui.grid(wide=true) %}
+      {% for dataset in datasets %}
+        {% call ui.card(dataset.name, dataset.description, action=ui.time(dataset.updated_at),
+                        cover=dataset.covers or "No images yet", href="/datasets/" ~ dataset.id) %}
+          {{ ui.text([tasks[dataset.task] if dataset.task, dataset.image_count | plural("image"), dataset.class_count | plural("class"),
+                      ((100 * dataset.labelled_count / dataset.image_count) | round | int) ~ "% labelled" if dataset.image_count]
+                     | select | join(" · "), muted=true) }}
+        {% endcall %}
+      {% endfor %}
+    {% endcall %}
+  {% else %}
+    {{ ui.empty("No datasets yet", icon="photo", action=ui.button("New dataset", href="/datasets/new", icon="plus")) }}
+  {% endif %}
+{% endblock %}
