@@ -324,30 +324,6 @@ def _kept(workflow: Workflow) -> list[str]:
             for step in _saves(workflow)]
 
 
-def annotations(detections: Detections, classes: list[str], min_score: float = 0.0) -> list[datasets.Annotation]:
-    """Detections as annotations, box and polygon (from the mask, as pixelflow outlines it) with
-    the confidence as score; on a video, the frame save_to_babasu marked and the tracker's id as
-    track. A detection's class: the class its prompt stood for (`classes`, by its class_id, a
-    prompt's index), else the name the model gave it."""
-    found = []
-    for d in detections.masks_to_segments():
-        if d.confidence is not None and d.confidence < min_score:
-            continue
-        index = None if d.class_id is None else int(d.class_id)
-        name = classes[index] if index is not None and 0 <= index < len(classes) else d.class_name or f"class {index}"
-        bbox = None
-        if d.bbox:
-            x1, y1, x2, y2 = d.bbox
-            bbox = (x1, y1, x2 - x1, y2 - y1)
-        if bbox is None and not d.segments:
-            continue
-        frame = (d.metadata or {}).get("frame")
-        track = None if frame is None or d.tracker_id is None else int(d.tracker_id)
-        found.append(datasets.Annotation(class_=name, bbox=bbox, segments=d.segments, score=d.confidence,
-                                         frame=frame, track=track))
-    return found
-
-
 def _png(image) -> bytes:
     """An image a workflow made (an array, as pixelflow has them), as a PNG to store."""
     buffer = io.BytesIO()
@@ -538,7 +514,7 @@ class _Keeper:
             if step.spec.name == "save_video_to_babasu":
                 continue  # _Writing's, on a video; nothing on an image
             if step.spec.name == "save_to_babasu":
-                found = annotations(outputs[step.id], self.classes, self.min_score)
+                found, _ = datasets.from_detections(outputs[step.id], self.classes, self.min_score)
                 self.objects.update(a.class_ for a in found if a.track is None)
                 self.tracks.update((row["id"], a.class_, a.track) for a in found if a.track is not None)
                 new += [a.stored() for a in found]

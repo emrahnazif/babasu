@@ -13,6 +13,7 @@ import math
 import sqlite3
 from typing import Annotated, Literal
 
+import pixelflow as pf
 from PIL import ImageColor
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, StringConstraints, model_validator
 
@@ -792,14 +793,64 @@ def save(conn: sqlite3.Connection, media_id: int, dataset_id: int, objects: list
 
 
 def corners(a: dict) -> tuple[float, float, float, float] | None:
-    """An annotation's box as corners: its bbox, or its polygon's bounds; None without either."""
+    """An annotation's box as corners: its bbox, else its polygon's bounds, else its keypoints'
+    (as the annotation table has it); None without any."""
     if a.get("bbox"):
         x, y, w, h = a["bbox"]
         return x, y, x + w, y + h
-    if a.get("segments"):
-        xs, ys = [p[0] for p in a["segments"]], [p[1] for p in a["segments"]]
+    points = a.get("segments") or [k["point"] for k in a.get("keypoints") or []]
+    if points:
+        xs, ys = [p[0] for p in points], [p[1] for p in points]
         return min(xs), min(ys), max(xs), max(ys)
     return None
+
+
+def _area(polygon: list) -> float:
+    """A polygon's area (shoelace)."""
+    return abs(sum(x1 * y2 - x2 * y1 for (x1, y1), (x2, y2) in zip(polygon, polygon[1:] + polygon[:1]))) / 2
+
+
+def from_detections(detections: pf.Detections, classes: list[str], min_score: float = 0.0) -> tuple[list[Annotation], dict]:
+    """Detections (a model's, or labels read from a dataset) as annotations: box, polygon (from the
+    mask, as pixelflow outlines it; of several parts the largest, as an annotation has one outline)
+    and named keypoints, with the confidence as score; on a video, the frame save_to_babasu marked
+    and the tracker's id as track. A detection's class: `classes`' by its class_id (a prompt's
+    index, a dataset's class), else the name the model gave it. A crowd region (COCO iscrowd: many
+    objects under one mask) is no one object, so it is left out. Also says what was left out:
+    {"parts_dropped", "crowd_skipped"}."""
+    found, left_out = [], {"parts_dropped": 0, "crowd_skipped": 0}
+    for d in detections.masks_to_segments():
+        if (d.metadata or {}).get("iscrowd"):
+            left_out["crowd_skipped"] += 1
+            continue
+        if d.confidence is not None and d.confidence < min_score:
+            continue
+        index = None if d.class_id is None else int(d.class_id)
+        name = classes[index] if index is not None and 0 <= index < len(classes) else d.class_name or f"class {index}"
+        bbox = None
+        if d.bbox:
+            x1, y1, x2, y2 = d.bbox
+            bbox = (x1, y1, x2 - x1, y2 - y1)
+        keypoints = [Keypoint(name=k.name or f"point {k.id}", point=(k.x, k.y)) for k in d.keypoints or []]
+        if bbox is None and not d.segments and not keypoints:
+            continue
+        left_out["parts_dropped"] += len(d.segments or [None]) - 1
+        frame = (d.metadata or {}).get("frame")
+        track = None if frame is None or d.tracker_id is None else int(d.tracker_id)
+        found.append(Annotation(class_=name, bbox=bbox, segments=max(d.segments, key=_area) if d.segments else None,
+                                keypoints=keypoints or None, score=d.confidence, frame=frame, track=track))
+    return found, left_out
+
+
+def to_detection(a: dict, index: dict[str, int], keypoint_names: dict[str, int]) -> pf.Detection:
+    """An annotation (as stored) as pixelflow has it, for writing a dataset: its box (corners),
+    outline and keypoints; its class by `index` (name, ignoring case -> class_id), its keypoints
+    numbered by `keypoint_names` (a name not there yet is added)."""
+    keypoints = [pf.KeyPoint(*k["point"], id=keypoint_names.setdefault(k["name"], len(keypoint_names)), name=k["name"])
+                 for k in a.get("keypoints") or []]
+    box = corners(a)
+    return pf.Detection(bbox=list(box) if box else None, segments=[a["segments"]] if a.get("segments") else None,
+                        keypoints=keypoints or None, class_id=index[a["class"].casefold()], class_name=a["class"])
 
 
 def with_prompts(listed: list[dict], prompts: dict[str, str]) -> list[dict]:
