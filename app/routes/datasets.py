@@ -202,7 +202,9 @@ class ImageImport(BaseModel):
     """Files and folders on this computer or a NAS. Blank entries (an empty path field) are ignored."""
 
     model_config = ConfigDict(extra="forbid")
-    paths: list[str] = Field(description="Image files and folders (searched with their subfolders), e.g. [\"~/Desktop/potholes\"].")
+    paths: list[str] = Field(description="Image files and folders (searched with their subfolders), e.g. [\"~/Desktop/potholes\"]. "
+                             "A labelled dataset comes in with its labels and splits: a COCO .json, YOLO .yaml or Pascal VOC "
+                             ".xml, a folder holding a YOLO .yaml or COCO .json, or a .zip of one.")
 
     @field_validator("paths")
     @classmethod

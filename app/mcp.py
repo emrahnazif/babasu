@@ -185,7 +185,7 @@ TOOLS: list[dict[str, Any]] = [
     },
     {
         "name": "import_media",
-        "description": "Import local image/video files or folders into a dataset (runs as a tracked io job, hardlinking on the same volume).",
+        "description": "Import local image/video files or folders into a dataset (runs as a tracked io job, hardlinking on the same volume). A COCO .json, YOLO .yaml, Pascal VOC .xml, a folder holding one, or a .zip of one brings its labels and splits too; the job result counts objects, parts_dropped and crowd_skipped.",
         "inputSchema": {
             "type": "object",
             "properties": {

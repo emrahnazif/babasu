@@ -887,6 +887,14 @@ def including(listed: list[dict], names) -> list[dict]:
     return listed + [{"name": n, "prompt": n, "color": None} for n in new.values()]
 
 
+def add_classes(conn: sqlite3.Connection, dataset_id: int, names) -> None:
+    """Add the classes of `names` the dataset hasn't (ignoring case), after its own, in their order.
+    Caller commits."""
+    listed = classes(conn, dataset_id)
+    if len(added := including(listed, names)) > len(listed):
+        _keep(conn, dataset_id, added)
+
+
 def set_prompts(conn: sqlite3.Connection, dataset_id: int, prompts: dict[str, str]) -> None:
     """Change the prompts of some classes (class name -> prompt), the text sent to annotators; a
     name the dataset hasn't yet becomes a class. An empty prompt goes back to the class's name.
