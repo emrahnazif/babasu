@@ -14,8 +14,8 @@ dependencies = [
     "platformdirs>=4.14.5",
     "python-multipart>=0.0.33",
     "pillow>=13.0.0",
-    "mozo>=1.14.0",
-    "pixelflow>=0.11.0",
+    "mozo>=1.15.0",
+    "pixelflow>=0.13.0",
 ]
 
 [project.optional-dependencies]
@@ -31,6 +31,7 @@ dev = [
     "pywebview>=5.3",
     "pyinstaller>=6.11",
     "pytest>=9.2.0",
+    "httpx2>=2.18.0",
 ]
 
 [tool.setuptools.packages.find]
