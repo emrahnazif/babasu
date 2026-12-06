@@ -107,3 +107,11 @@ def test_a_copied_video_is_still_a_video_and_the_copies_ids_are_said(api, conn, 
     assert len(added["media_ids"]) == len(given) and not set(added["media_ids"]) & set(given)
     copy = added["media_ids"][given.index(clip)]
     assert tuple(conn.execute("SELECT type, frame_count FROM media WHERE id = ?", (copy,)).fetchone()) == ("video/mp4", 5)
+
+
+def test_listed_images_say_their_split(api, conn, street):
+    with conn:
+        conn.execute("UPDATE media SET split = 'train' WHERE name = 'small.png'")
+    listed = api.get(f"/api/datasets/{street}", params={"where": "split:train"}).json()["images"]
+    assert [(i["filename"], i["split"]) for i in listed] == [("small.png", "train")]
+    assert api.get("/api/images", params={"dataset_id": street, "where": "split:train"}).json()["images"][0]["split"] == "train"

@@ -284,12 +284,12 @@ def class_counts(annotations: list[dict]) -> dict[str, int]:
 
 
 def listed(conn: sqlite3.Connection, media_ids: list[int]) -> list[dict]:
-    """These images, in the order given (those that exist): media_id, dataset_id, filename, width,
-    height, thumbnail and class_counts (how many objects of each class)."""
+    """These images, in the order given (those that exist): media_id, dataset_id, filename, split,
+    width, height, thumbnail and class_counts (how many objects of each class)."""
     rows = {r["id"]: r for r in conn.execute(
-        "SELECT id, dataset_id, sha256, width, height, name, annotations FROM media WHERE id IN (SELECT value FROM json_each(?))",
+        "SELECT id, dataset_id, sha256, width, height, name, split, annotations FROM media WHERE id IN (SELECT value FROM json_each(?))",
         (json.dumps(media_ids),))}
-    return [{"media_id": m, "dataset_id": rows[m]["dataset_id"], "filename": rows[m]["name"], "width": rows[m]["width"],
+    return [{"media_id": m, "dataset_id": rows[m]["dataset_id"], "filename": rows[m]["name"], "split": rows[m]["split"], "width": rows[m]["width"],
              "height": rows[m]["height"], "thumb_url": thumb_url(rows[m]["sha256"]),
              "class_counts": class_counts(json.loads(rows[m]["annotations"]))}
             for m in media_ids if m in rows]

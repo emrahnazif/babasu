@@ -1,7 +1,7 @@
 """Which images to show, a dataset's or across all: the filter behind the dataset page, its API and the agent.
 
 A filter is a set of conditions that must all hold:
-  - on the image: labelled or unlabelled, its file name contains some text, how many objects it has;
+  - on the image: labelled or unlabelled, its split, its file name contains some text, how many objects it has;
   - on its objects: the image has (or, negated, has no) object that meets all of a condition's
     parts at once: one of some classes, a width, height, area or aspect range, touching the edge.
 
@@ -10,6 +10,7 @@ Its text form is what URLs carry and what the agent writes; people see it as chi
     labelled name:night objects:>20 (car w:8..16 h:8..16) -(person)
 
   labelled, unlabelled      which images (the default is all of them)
+  split:train|val|test|none the image's split (none: not in one)
   name:TEXT                 the file name contains TEXT (quote it if it has spaces)
   objects:RANGE             how many objects the image has
   (…)  -(…)                 has / has no object with all of these:
@@ -25,13 +26,16 @@ A RANGE is 8..16, 8.., ..16, >8, <16, >=8, <=16 or 8 (ends included).
 
 import re
 import shlex
-from typing import Literal
+from typing import Literal, get_args
 
 from pydantic import BaseModel
 
+Split = Literal["train", "val", "test", "none"]
+SPLITS = get_args(Split)
+
 # The text form in short, for the API's ?where= and the agent.
 WHERE = """Which images, as a filter; empty for all. Terms, all of which must hold:
-labelled | unlabelled; name:TEXT (file name contains); objects:RANGE (how many objects the image has);
+labelled | unlabelled; split:train|val|test|none (none: not in a split); name:TEXT (file name contains); objects:RANGE (how many objects the image has);
 (…) the image has an object with ALL of these at once, -(…) it has none: class names (car|truck for
 either; quote names with spaces), w:RANGE h:RANGE size:RANGE (pixels; size is both), area:RANGE,
 aspect:RANGE (width/height), edge or edge:no (touches the image edge). `car` is short for (car),
@@ -156,6 +160,7 @@ class ObjectCondition(BaseModel):
 
 class Filter(BaseModel):
     show: Literal["all", "labelled", "unlabelled"] = "all"
+    split: Split | None = None  # the image's split; "none": in none
     name: str = ""
     objects: Range | None = None  # how many objects the image has
     conditions: list[ObjectCondition] = []
@@ -182,6 +187,10 @@ class Filter(BaseModel):
             key, _, value = token.partition(":")
             if token in ("all", "labelled", "unlabelled"):
                 f.show = token
+            elif key == "split":
+                if value not in SPLITS:
+                    raise FilterError(f"“split:{value}” isn't a split: split:train, split:val, split:test or split:none")
+                f.split = value
             elif key == "name" and value:
                 f.name = value
             elif key == "objects" and value:
@@ -193,7 +202,7 @@ class Filter(BaseModel):
                 raise FilterError("Terms are all required, so “|” can't join them: it joins classes inside one, "
                                   "e.g. (car|truck w:<80) or car|truck")
             elif ":" in token:
-                raise FilterError(f"“{key}:” isn't a filter term. Terms: labelled or unlabelled, name:TEXT, objects:N, "
+                raise FilterError(f"“{key}:” isn't a filter term. Terms: labelled or unlabelled, split:train|val|test|none, name:TEXT, objects:N, "
                                   "a class by its name (car, -car: without one), and objects in brackets: (car w:<80)")
             else:  # a class name, as short for (name) or -(name)
                 negate = token.startswith("-")
@@ -203,6 +212,8 @@ class Filter(BaseModel):
 
     def text(self) -> str:
         parts = [] if self.show == "all" else [self.show]
+        if self.split:
+            parts.append(f"split:{self.split}")
         if self.name:
             parts.append(f"name:{quote(self.name)}")
         if self.objects:
@@ -233,6 +244,9 @@ class Filter(BaseModel):
         class's colour."""
         colors = {c["name"].casefold(): c["color"] for c in classes}
         chips = []
+        if self.split:
+            label = "in no split" if self.split == "none" else f"split: {self.split}"
+            chips.append({"kind": "split", "label": label, "without": self.set(split=None).text(), "color": None})
         if self.name:
             chips.append({"kind": "name", "label": f"name contains “{self.name}”", "without": self.set(name="").text(), "color": None})
         if self.objects:

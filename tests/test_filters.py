@@ -11,6 +11,8 @@ from app.filters import Filter, FilterError
     'name:"street 2" objects:3 (area:100.. aspect:..0.5 edge)',
     "(w:>=8 h:<4.5)",
     "-(edge)",
+    "split:train labelled car",
+    "split:none",
 ])
 def test_the_text_form_reads_back_as_the_same_filter(text):
     """What URLs carry and the agent writes: written out and read again, a filter is the same."""
@@ -18,7 +20,7 @@ def test_the_text_form_reads_back_as_the_same_filter(text):
     assert Filter.parse(parsed.text()) == parsed
 
 
-@pytest.mark.parametrize("text", ["(car", "car)", 'name:"night', "(w:8-16)", "objects:..", "width:8", "(colour:red)"])
+@pytest.mark.parametrize("text", ["(car", "car)", 'name:"night', "(w:8-16)", "objects:..", "width:8", "(colour:red)", "split:valid"])
 def test_text_that_cant_be_read_is_refused(text):
     with pytest.raises(FilterError):
         Filter.parse(text)
@@ -52,6 +54,7 @@ def test_a_class_the_dataset_doesnt_have_is_refused(conn, street):
     ("edge:yes", "goes in brackets"),
     ("class:car", "a class by its name"),
     ("colour:red", "Terms: labelled or unlabelled"),
+    ("split:validation", "split:train, split:val, split:test or split:none"),
 ])
 def test_a_term_that_isnt_one_says_how_to_write_it(text, says):
     with pytest.raises(FilterError, match=says):
@@ -66,3 +69,12 @@ def test_statistics_of_a_class_say_how_to_count_its_images(conn, street):
 def test_deleting_objects_without_naming_them_says_how(conn, street):
     with pytest.raises(ValueError, match=r"\(car\) for every car"):
         datasets.change(conn, street, Filter(), "delete_objects", None, None)
+
+
+@pytest.mark.parametrize("text, names", [("split:train", {"small.png"}), ("split:val car", {"big.png"}), ("split:none", {"empty.png"})])
+def test_a_split_finds_its_images(conn, street, text, names):
+    with conn:
+        conn.execute("UPDATE media SET split = 'train' WHERE name = 'small.png'")
+        conn.execute("UPDATE media SET split = 'val' WHERE name = 'big.png'")
+    found = datasets.browse(conn, Filter.parse(text), dataset_id=street)["images"]
+    assert {i["filename"] for i in found} == names

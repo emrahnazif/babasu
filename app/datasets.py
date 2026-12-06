@@ -418,6 +418,11 @@ def _where(conn: sqlite3.Connection, filter: Filter, dataset_id: int | None = No
     _known(conn, filter, dataset_id)
     if filter.show != "all":
         parts.append("media.annotations != '[]'" if filter.show == "labelled" else "media.annotations = '[]'")
+    if filter.split == "none":
+        parts.append("media.split IS NULL")
+    elif filter.split:
+        parts.append("media.split = ?")
+        params.append(filter.split)
     if filter.name:
         parts.append("instr(lower(media.name), lower(?)) > 0")
         params.append(filter.name)

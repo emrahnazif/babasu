@@ -245,6 +245,7 @@ class DatasetListed(Answer):
 class ImageListed(Answer):
     media_id: int = Field(description="The image's id: GET /api/images/{media_id}, the page /images/{media_id}.")
     filename: str = Field(description="Its file name.")
+    split: str | None = Field(description="train, val or test, if set; null if not.")
     class_counts: dict[str, int] = Field(description="How many objects of each class it has, by class name "
                                          "(the objects themselves are its annotations).")
     width: int | None = Field(None, description="In pixels (with ?annotations=1).")
@@ -279,7 +280,6 @@ class ImageOut(ImageListed):
     dataset_id: int = Field(description="The dataset it's in.")
     type: str = Field(description="What its file is (MIME type), e.g. image/jpeg or video/mp4.")
     video: VideoOut | None = Field(description="A video's facts; null for an image.")
-    split: str | None = Field(description="train, val or test, if set; null if not.")
     width: int = Field(description="In pixels.")
     height: int = Field(description="In pixels.")
     url: str = Field(description="The full image.")
@@ -789,6 +789,7 @@ class StoredImage(Answer):
     media_id: int = Field(description="The image's id: GET /api/images/{media_id}.")
     dataset_id: int = Field(description="The dataset it's in.")
     filename: str = Field(description="Its file name.")
+    split: str | None = Field(description="train, val or test, if set; null if not.")
     width: int = Field(description="In pixels.")
     height: int = Field(description="In pixels.")
     class_counts: dict[str, int] = Field(description="How many objects of each class it has, by class name "
@@ -861,7 +862,7 @@ def api_create_dataset(new: NewDataset, conn: DB) -> dict:
 
 # What an image in the dataset's answer has: enough to know it and what's in it; with ?annotations=1
 # also its objects themselves (and its size, which their coordinates are in).
-LISTED = ("media_id", "filename", "class_counts")
+LISTED = ("media_id", "filename", "split", "class_counts")
 WITH_SHAPES = ("width", "height", "annotations", "matches")
 
 

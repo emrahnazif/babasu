@@ -45,7 +45,7 @@ babasu history | undo [ACTION_ID] | redo
 ## Filter Grammar (`--where` / `?where=`)
 
 All space-separated terms must hold:
-- Image state: `labelled`, `unlabelled`, `name:TEXT` (substring), `objects:RANGE`
+- Image state: `labelled`, `unlabelled`, `split:train|val|test|none`, `name:TEXT` (substring), `objects:RANGE`
 - Object conditions: `(…)` image has an object matching ALL parts; `-(…)` has NO such object:
   - Classes: `car`, `car|truck`, `"traffic light"`
   - Size (pixels on original upright image): `w:RANGE`, `h:RANGE`, `size:RANGE` (both w & h), `area:RANGE`, `aspect:RANGE`
