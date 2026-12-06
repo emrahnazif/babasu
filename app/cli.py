@@ -208,6 +208,14 @@ def _datasets_import(args: argparse.Namespace) -> None:
     _out(_api_call(args, "POST", f"/api/datasets/{args.dataset_id}/import", body={"paths": resolved}))
 
 
+def _datasets_export(args: argparse.Namespace) -> None:
+    body = {"path": str(Path(args.path).expanduser().resolve()), "format": args.format, "where": args.where}
+    started = _api_call(args, "POST", f"/api/datasets/{args.dataset_id}/export", body=body)
+    if args.wait:
+        started["job"] = _poll_job(args, started["job_id"], args.timeout)
+    _out(started)
+
+
 def _datasets_to_dataset(args: argparse.Namespace) -> None:
     body = {"name": args.name} if args.name else {}
     _out(_api_call(args, "POST", f"/api/datasets/{args.dataset_id}/to-dataset", body=body))
@@ -327,6 +335,14 @@ def build_parser() -> argparse.ArgumentParser:
     ds_i.add_argument("dataset_id", type=int)
     ds_i.add_argument("paths", nargs="+")
     ds_i.set_defaults(func=_datasets_import)
+    ds_e = ds_sub.add_parser("export", parents=[client], help="Export to COCO, YOLO, or CSV in a new or empty folder.")
+    ds_e.add_argument("dataset_id", type=int)
+    ds_e.add_argument("path", help="A new or empty folder.")
+    ds_e.add_argument("--format", choices=["coco", "yolo", "csv"], default="coco")
+    ds_e.add_argument("--where", default="", help="Only the images matching this filter, e.g. 'split:val'.")
+    ds_e.add_argument("--wait", action="store_true")
+    ds_e.add_argument("--timeout", type=int, default=300)
+    ds_e.set_defaults(func=_datasets_export)
     ds_t = ds_sub.add_parser("to-dataset", parents=[client])
     ds_t.add_argument("dataset_id", type=int)
     ds_t.add_argument("--name", default="")

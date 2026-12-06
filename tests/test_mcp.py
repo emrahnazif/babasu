@@ -156,3 +156,19 @@ def test_mcp_publishes_changed_only_when_history_was_written(api, monkeypatch, s
         "payload": {"action": "delete_objects", "where": "(person)"}, "dry_run": False}})
     changed = [e for e in sent if e["type"] == "changed"]
     assert len(changed) == 1 and changed[0]["action_id"] and changed[0]["changed"]
+
+
+def test_mcp_and_cli_export_a_dataset(api, street, tmp_path, workers, finished, capsys, monkeypatch):
+    res = _rpc(api, "tools/call", {"name": "export_dataset", "arguments": {
+        "dataset_id": street, "path": str(tmp_path / "mcp"), "format": "csv", "where": "car"}}).json()["result"]
+    assert not res["isError"]
+    job = finished(json.loads(res["content"][0]["text"])["job_id"])
+    assert job["result"]["images"] == 2
+
+    # The CLI sends the same request to a running server; here, to this app.
+    sent = {}
+    monkeypatch.setattr(cli, "_api_call", lambda args, method, path, body=None, params=None: sent.update(
+        method=method, path=path, body=body) or {"job_id": 1})
+    cli.main(["datasets", "export", str(street), str(tmp_path / "cli"), "--format", "yolo", "--where", "split:val"])
+    assert sent == {"method": "POST", "path": f"/api/datasets/{street}/export",
+                    "body": {"path": str((tmp_path / "cli").resolve()), "format": "yolo", "where": "split:val"}}

@@ -24,7 +24,8 @@ babasu status                                         # open browser view, count
 babasu datasets list [--kind dataset|batch]
 babasu datasets get <ID> [--where FILTER] [--annotations] [--stats]
 babasu datasets create "Name" [--classes car,person] [--kind dataset|batch]
-babasu datasets import <ID> /path/to/folder           # hardlinks on same drive (0 extra bytes)
+babasu datasets import <ID> /path/to/folder           # hardlinks on same drive; COCO/YOLO/VOC labels and splits come too
+babasu datasets export <ID> ~/Desktop/out --format coco --where "split:val"   # coco, yolo or csv; new or empty folder
 babasu datasets to-dataset <BATCH_ID> [--name "Curated"]
 
 babasu query [--dataset ID] [--where FILTER] [--count 20]

@@ -197,6 +197,21 @@ TOOLS: list[dict[str, Any]] = [
         },
     },
     {
+        "name": "export_dataset",
+        "description": "Export a dataset's images (all, or those matching a filter) into a new or empty folder on this computer, as a tracked io job. coco or yolo: the images (hardlinked on the same drive, under their own names) with boxes, outlines and keypoints, by split; videos are left out. csv: annotations.csv, one row per object (box x, y, w, h in pixels). Follow the job for images, objects and where it wrote.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "dataset_id": {"type": "integer"},
+                "path": {"type": "string", "description": "A new or empty folder, e.g. ~/Desktop/potholes-export."},
+                "format": {"type": "string", "enum": ["coco", "yolo", "csv"], "default": "coco"},
+                "where": {"type": "string", "description": "Filter grammar, e.g. 'split:val labelled'; empty for all."},
+            },
+            "required": ["dataset_id", "path"],
+            "additionalProperties": False,
+        },
+    },
+    {
         "name": "edit_dataset",
         "description": "Edit a dataset: update metadata, patch classes, rename/clear a class, promote a batch to a dataset, or run a previewed bulk change (dry_run=true by default).",
         "inputSchema": {
@@ -419,6 +434,10 @@ async def _dispatch(name: str, args: dict) -> tuple[Any, bytes | None]:
 
     if name == "import_media":
         return await _api("POST", f"/api/datasets/{args['dataset_id']}/import", body={"paths": args["paths"]}), None
+
+    if name == "export_dataset":
+        body = {"path": args["path"], "format": args.get("format", "coco"), "where": args.get("where", "")}
+        return await _api("POST", f"/api/datasets/{args['dataset_id']}/export", body=body), None
 
     if name == "edit_dataset":
         ds_id = args["dataset_id"]
