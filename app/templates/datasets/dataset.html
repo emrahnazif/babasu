@@ -30,6 +30,7 @@
   <button class="icon-button" type="button" popovertarget="add-images" aria-label="Add images" title="Add images">{{ icon("plus") }}</button>
   {% if dataset.image_count %}
     <button class="icon-button" type="button" popovertarget="auto-annotate" aria-label="Auto-annotate" title="Auto-annotate">{{ icon("sparkles") }}</button>
+    <button class="icon-button" type="button" popovertarget="export" aria-label="Export" title="Export">{{ icon("arrow-down-tray") }}</button>
   {% endif %}
   <a class="icon-button" href="/datasets/{{ dataset.id }}/edit" aria-label="Edit dataset" title="Edit dataset">{{ icon("pencil-square") }}</a>
 {% endblock %}
@@ -77,6 +78,26 @@
   </div>
 
   {{ fb.panels("/datasets/" ~ dataset.id, filter, dataset.classes) }}
+
+  {# Export the images the page shows (its filter) into a new or empty folder, as a background job. #}
+  {% if dataset.image_count %}
+  <div id="export" class="dialog" popover aria-labelledby="export-title">
+    <form method="post" action="/datasets/{{ dataset.id }}/export" data-background-form data-dataset-id="{{ dataset.id }}">
+      <h2 id="export-title">Export</h2>
+      {{ ui.text("The " ~ (dataset.match_count | plural("image")) ~ (" matching the filter" if filter.text() else " of the dataset")
+                 ~ ", into a new or empty folder.", muted=true) }}
+      {{ ui.hidden("where", where) }}
+      {% call ui.fields() %}
+        {{ ui.select("format", "Format", [("coco", "COCO"), ("yolo", "YOLO"), ("csv", "CSV: one row per object")]) }}
+        {{ ui.input("path", "Folder", placeholder="~/Desktop/" ~ dataset.name ~ "-export", required=true) }}
+      {% endcall %}
+      <div class="actions">
+        <button class="button secondary" type="button" popovertarget="export" popovertargetaction="hide">Cancel</button>
+        <button class="button" type="submit">Export</button>
+      </div>
+    </form>
+  </div>
+  {% endif %}
 
   {# Auto-annotate the images the page shows (its filter): each class found from its prompt by the
      dataset's annotator, objects added next to the ones there. Refreshed when a job ends, for the

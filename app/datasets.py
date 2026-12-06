@@ -281,6 +281,19 @@ def sample(conn: sqlite3.Connection, filter: Filter = Filter(), dataset_id: int 
                                        (*params, count or first or -1))]
 
 
+def matching(conn: sqlite3.Connection, filter: Filter, dataset_id: int, columns: str) -> sqlite3.Cursor:
+    """These columns of the dataset's images matching `filter`, by file name, as one query read as
+    it goes (for a job going through all of them). FilterError as detail()."""
+    where, params = _where(conn, filter, dataset_id)
+    return conn.execute(f"SELECT {columns} FROM media WHERE {where} ORDER BY media.name, media.id", params)
+
+
+def count(conn: sqlite3.Connection, filter: Filter, dataset_id: int) -> int:
+    """How many of the dataset's images match `filter`. FilterError as detail()."""
+    where, params = _where(conn, filter, dataset_id)
+    return _count(conn, where, params)
+
+
 def image(conn: sqlite3.Connection, media_id: int, filter: Filter = Filter()) -> dict | None:
     """One image with its annotations, its dataset, and where the image is among the dataset's
     images matching `filter` (by file name): its position, how many match, and the previous and

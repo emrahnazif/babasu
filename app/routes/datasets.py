@@ -9,7 +9,7 @@ from fastapi import APIRouter, Body, Depends, File, Form, HTTPException, Query, 
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response
 from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, field_validator
 
-from app import annotators, db, imports, jobs, media, datasets, runs, segment
+from app import annotators, db, exports, imports, jobs, media, datasets, runs, segment
 
 Blank = BeforeValidator(lambda v: v or None)  # a form's empty choice is none: Annotated[X | None, Blank]
 from app.filters import WHERE, Filter, FilterError, ObjectCondition, Range
@@ -184,6 +184,18 @@ class AutoAnnotateForm(BaseModel):
 
     def classes(self) -> list[str]:
         return self.use + [name.strip() for name in self.find.split(",") if name.strip()]
+
+
+class DatasetExport(BaseModel):
+    """Where and how to export a dataset's images."""
+
+    model_config = ConfigDict(extra="forbid")
+    path: str = Field(min_length=1, description="A new or empty folder on this computer, e.g. \"~/Desktop/potholes-export\".")
+    format: exports.Format = Field("coco", description="coco or yolo: the images (hardlinked on the same drive, under their "
+                                   "own names) with their boxes, outlines and keypoints, by split; videos are left out. "
+                                   f"csv: {exports.CSV_NAME}, one row per object (box in pixels: x, y, w, h) and one for each "
+                                   "image without objects.")
+    where: str = Field("", max_length=2000, description="Only the images matching this filter; empty for all. " + WHERE)
 
 
 class ImageImport(BaseModel):
@@ -680,6 +692,21 @@ def send_batch_to_dataset(dataset_id: int, conn: DB, target_id: Annotated[int | 
     except ValueError as e:
         raise HTTPException(404, str(e)) from None
     return RedirectResponse(f"/datasets/{result['dataset_id']}", status_code=303)
+
+
+@router.post("/datasets/{dataset_id}/export")
+def export_dataset(dataset_id: int, form: Annotated[DatasetExport, Form()], conn: DB):
+    """The Export dialog: start exporting (a background job) the images the page shows."""
+    _start_export(conn, dataset_id, form)
+    return RedirectResponse(f"/datasets/{dataset_id}{query({'where': form.where})}", status_code=303)
+
+
+def _start_export(conn: sqlite3.Connection, dataset_id: int, request: DatasetExport) -> int:
+    _exists(conn, dataset_id)
+    try:
+        return exports.start(conn, dataset_id, request.path, request.format, request.where)
+    except ValueError as e:  # FilterError is one
+        raise HTTPException(422, str(e)) from None
 
 
 @router.post("/datasets/{dataset_id}/import")
@@ -1285,9 +1312,21 @@ def api_send_to_dataset(dataset_id: int, conn: DB, body: SendToDataset = Body(de
     return res | {"did": f"Sent {plural(res['added'], 'image')} to dataset {res['dataset_name']} (id {res['dataset_id']}){extra}"}
 
 
+@router.post("/api/datasets/{dataset_id}/export", status_code=202, response_model=Started, response_model_exclude_unset=True)
+def api_export_dataset(dataset_id: int, request: DatasetExport, conn: DB) -> dict:
+    """Starts exporting the dataset's images (those matching `where`) into a new or empty folder;
+    returns {job_id}: follow it at /api/jobs/{job_id}. Its result: images, objects and the file
+    written (COCO/YOLO: the folder, and videos_skipped). 422 if the folder has something in it, the filter can't be read or nothing matches."""
+    return {"job_id": _start_export(conn, dataset_id, request),
+            "did": f"Started exporting to {request.path} as {request.format.upper()}"}
+
+
 @router.post("/api/datasets/{dataset_id}/import", status_code=202, response_model=Started, response_model_exclude_unset=True)
 def api_import_images(dataset_id: int, request: ImageImport, conn: DB) -> dict:
-    """Starts importing images into the dataset from files and folders on this computer; returns
-    {job_id}: follow it at /api/jobs/{job_id} (its result says what was imported and skipped)."""
+    """Starts importing images into the dataset from files and folders on this computer, with the
+    labels of a COCO, YOLO or Pascal VOC dataset; returns {job_id}: follow it at /api/jobs/{job_id}.
+    Its result: added, already_there (kept with their annotations), skipped; from a labelled
+    dataset also objects, parts_dropped (an annotation keeps an object's largest outline) and
+    crowd_skipped (COCO crowd regions). A broken labels file fails the job, naming the file and line."""
     return {"job_id": _start_import(conn, dataset_id, request),
             "did": f"Started importing images from {plural(len(request.paths), 'path')} (the job says what it finds)"}
